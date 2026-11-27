@@ -12,6 +12,17 @@ from dataclasses import dataclass, field
 from segowl.ports import Ranges, in_ranges, merge_ranges, parse_ranges
 
 SCAN_EXT_PRIORITY = (".xml", ".gnmap", ".nmap")
+
+
+def check_xml(path: str) -> str | None:
+    """Return an error message if *path* is not parseable XML, else None."""
+    try:
+        ET.parse(path)
+        return None
+    except ET.ParseError as e:
+        return str(e)
+
+
 _PN = re.compile(r'(?:^|[\s"])-Pn(?:[\s"]|$)')
 # "# Nmap 7.94SVN scan initiated Fri Oct 23 16:15:44 2026 as: nmap -sT ..." (gnmap / normal output)
 _HEADER = re.compile(r"^# Nmap \S+ scan initiated ?(.*?) as: (.*)$")
@@ -52,6 +63,7 @@ class Scan:
     pn: bool = False
     coverage: dict[str, Ranges] | None = None  # proto -> tested ports; None = unknown (non-XML output)
     hosts: dict[str, HostRecord] = field(default_factory=dict)
+    error: str = ""
 
     @property
     def name(self) -> str:
@@ -121,6 +133,7 @@ def parse_xml(path: str, source: str) -> Scan:
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as e:
+        scan.error = str(e)
         print(f"[!] Unreadable XML {path}: {e}", file=sys.stderr)
         return scan
     scan.command = root.get("args", "")

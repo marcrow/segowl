@@ -16,7 +16,15 @@ from segowl.analysis import (
 )
 from segowl.cli import main
 from segowl.inventory import Host, load_inventory
-from segowl.nmap import HostRecord, Scan, discover_declared, discover_excluded, discover_scans, parse_scan
+from segowl.nmap import (
+    HostRecord,
+    Scan,
+    check_xml,
+    discover_declared,
+    discover_excluded,
+    discover_scans,
+    parse_scan,
+)
 from segowl.policy import load_policy
 from segowl.port_groups import load_port_groups
 from segowl.render.common import zone_cell
@@ -351,3 +359,15 @@ def test_resolved_names_are_read_in_every_format(tmp_path):
         ".gnmap": {"10.0.0.1": "fw-01.corp.local", "10.0.0.2": ""},
         ".nmap": {"10.0.0.1": "web-01.corp.local", "10.0.0.2": ""},
     }
+
+
+def test_broken_xml_surfaces_error(tmp_path):
+    bad = tmp_path / "broken.xml"
+    bad.write_text("<?xml version='1.0'?>\n<nmaprun>\n<!-- truncated")
+    scan = parse_scan(str(bad), "10.0.0.1")
+    assert scan.error
+    assert not scan.hosts
+    assert check_xml(str(bad)) is not None
+    good = tmp_path / "ok.xml"
+    good.write_text('<?xml version="1.0"?><nmaprun scanner="nmap"></nmaprun>')
+    assert check_xml(str(good)) is None

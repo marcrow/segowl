@@ -158,6 +158,7 @@ nav{position:relative;align-items:stretch}.dd{position:relative;display:flex}
 .tagdrop .c{margin-left:auto;color:var(--slate);font-size:11px}.tagdrop .new{color:#7a4a00;cursor:default;background:#fff8e6}
 .pill.newtag{background:#fff;border:1px dashed var(--amber);color:#7a4a00}
 .pill.clear{background:#fde8e8;color:#8a1a1a}.pill.enc{background:#e6f7ec;color:#14532d}
+.scan-err{text-decoration:line-through;opacity:.6}.pill.err{background:#fde8e8;color:#8a1a1a;font-size:11px;padding:1px 7px;cursor:help}
 .tabulator .tabulator-cell[tabulator-field="tags"],.tabulator .tabulator-cell[tabulator-field="product"]{white-space:normal}
 .tagdrop .sug{color:#004f66}
 .addlbl{background:#f6fbff;border:1px solid #bfe9f7;border-radius:8px;padding:8px 10px;margin:4px 0 8px;display:grid;grid-template-columns:90px 1fr;gap:6px 10px;align-items:center;font-size:12.5px}

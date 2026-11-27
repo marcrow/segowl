@@ -35,7 +35,7 @@ from segowl import mission_files as mf
 from segowl import scan_profiles as sp
 from segowl.automations import Automation, ParseError, load_automations, parse_condition, save_automations
 from segowl.inventory import BASE_COLUMNS, load_inventory
-from segowl.nmap import SCAN_EXT_PRIORITY, discover_scans, parse_scan
+from segowl.nmap import SCAN_EXT_PRIORITY, check_xml, discover_scans, parse_scan
 from segowl.policy import _kind as policy_kind
 from segowl.policy import _ports as policy_ports
 from segowl.policy import load_policy
@@ -883,11 +883,16 @@ class Mission:
         out = []
         for ip in self.source_ips():
             d = self.file("scans") / ip
-            files = [
-                {"name": str(f.relative_to(d)), "excluded": f.parent != d}
-                for f in sorted(d.rglob("*"))
-                if f.is_file() and f.suffix.lower() in SCAN_EXT_PRIORITY
-            ]
+            files = []
+            for f in sorted(d.rglob("*")):
+                if not f.is_file() or f.suffix.lower() not in SCAN_EXT_PRIORITY:
+                    continue
+                entry = {"name": str(f.relative_to(d)), "excluded": f.parent != d}
+                if f.suffix.lower() == ".xml" and not entry["excluded"]:
+                    err = check_xml(str(f))
+                    if err:
+                        entry["error"] = err
+                files.append(entry)
             r = rows.get(ip, {})
             out.append(
                 {
@@ -972,6 +977,11 @@ class Mission:
                 fh.write(chunk)
                 left -= len(chunk)
         os.replace(tmp, target)
+        if target.suffix.lower() == ".xml":
+            err = check_xml(str(target))
+            if err:
+                os.unlink(target)
+                raise ValueError(f"{name}: unreadable XML ({err})")
         return name
 
     def move_scan(self, src: str, name: str, exclude: bool) -> None:
