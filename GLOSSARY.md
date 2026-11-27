@@ -15,8 +15,12 @@ Network segment declared by the auditor in the inventory, representing a segment
 _Avoid_: VLAN, subnet, segment, tier, environment
 
 **Machine**:
-What the inventory names: Interfaces with the same name are one Machine, whatever reality is. The auditor merges or splits Machines by renaming an Interface in the inventory; a name found elsewhere (DNS, a Scan) only proposes. An inventory filled with DNS names does not prove that two different names are two different devices: one device may carry one name per network.
+What the inventory names: Interfaces with the same name, or whose names a Naming Convention or the auditor joins, are one Machine, whatever reality is. The auditor merges or splits Machines by renaming an Interface in the inventory, by declaring a Naming Convention, or by joining or separating two names by hand; a name found elsewhere (DNS, a Scan) only proposes. An inventory filled with DNS names does not prove that two different names are two different devices: one device may carry one name per network.
 _Avoid_: host, server, asset
+
+**Naming Convention**:
+The client's way of naming one Machine's Interfaces per network, declared by the auditor for a Mission as prefixes or suffixes (e.g. `-adm`, `-bck`): `srv001`, `srv001-adm` and `srv001-bck` are one Machine named `srv001`, even when no Interface bears the bare name. Names are compared ignoring case and DNS domain. The inventory keeps every real name and the report shows them; a pair of names the auditor declares distinct is never joined. Purely the auditor's statement: whatever a suffix joins (a host and its BMC included) is one Machine. Optional: worth declaring when the inventory comes from reverse DNS or a DNS zone transfer, where one device shows one name per network, because it reveals Pivot Machines otherwise missed.
+_Avoid_: rule (see Flow Policy), alias (see Interface), identity rule
 
 **Interface**:
 One IP of a Machine, attached to exactly one Zone. A Machine whose Interfaces sit in several Zones spans those Zones.
@@ -105,7 +109,7 @@ Observed flow that the Flow Policy explicitly denies. Without a Flow Policy ther
 _Avoid_: vulnerability, violation
 
 **Pivot Machine**:
-A Machine spanning at least two Zones that a Source reaches with an OPEN verdict: whoever holds it rebounds from the Source's Zone into the Machine's other Zones. Only the Machines the inventory declares are found: a device known under two names is missed, so the list is never exhaustive.
+A Machine spanning at least two Zones that a Source reaches with an OPEN verdict: whoever holds it rebounds from the Source's Zone into the Machine's other Zones. Only the Machines the inventory and the Naming Conventions declare are found: a device known under two names no convention joins is missed, so the list is never exhaustive.
 _Avoid_: bastion, jump host, bridge
 
 **Port Group**:
