@@ -1,12 +1,16 @@
 # Tag filter in the report
 
-Status: needs-triage
+Status: ready-for-agent
 Blocked by: 01
 Spec: ../spec.md
 Type: task
 
 ## What
 
+- The same `#tag` token field in the report's top bar (shared code with the Inventory where possible; offline).
+- Narrows the flow targets; tab counts "n of m"; rows dropped in Per target, Pivot Machines, Findings; Per source
+  keeps tagged targets; Zone matrix and global diagram recounted; Scans and Diff marked "not narrowed"; combines with
+  the Port Group filter; not remembered on reopen.
 - Same multi-tag AND filter in the report, applied to tables and diagrams; Machine Tags (manual + derived) embedded in the report data.
 
 ## Acceptance
