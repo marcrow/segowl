@@ -186,3 +186,9 @@ def test_report_shows_each_joined_machine_real_names_and_why(tmp_path, as_built)
     assert "srv001 (srv001-adm) · 10.0.0.1, 10.0.1.1" in doc  # Per target picker: real names searchable
     assert "Joined Machine: srv001 · srv001-adm (suffix -adm)" in doc
     assert '"why": "suffix -adm"' in doc or '"why":"suffix -adm"' in doc  # diagram tooltip
+
+
+def test_an_untouched_fqdn_or_upper_case_name_carries_no_join_reason():
+    r = mn.resolve(mn.Rules(suffixes=["-adm"]), ["DC01", "fs.corp.local"])
+    assert r.machines["DC01"].names == {"DC01": ""}
+    assert r.machines["fs.corp.local"].names == {"fs.corp.local": ""}

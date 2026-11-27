@@ -155,7 +155,7 @@ def resolve(rules: Rules, names: Iterable[str]) -> Resolution:
     for root, members in groups.items():
         name = shown.get(root) or (members[0] if len(members) == 1 else norm(members[0]))
         machines[name] = Machine(
-            name, {n: "" if norm(n) == name else why.get(norm(n), "same name") for n in members}
+            name, {n: "" if name in (n, norm(n)) else why.get(norm(n), "same name") for n in members}
         )
         machine_of.update(dict.fromkeys(members, name))
     return Resolution(machine_of, machines, errors)
