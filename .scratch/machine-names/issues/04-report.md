@@ -1,6 +1,6 @@
 # Show joined Machines in the report
 
-Status: ready-for-agent
+Status: done
 Blocked by: 03
 Spec: ../spec.md
 Type: task

@@ -503,7 +503,7 @@ function showTip(g, t, ev) {
   const ports = t.ports.map(p => `<span style="${p.admin ? 'font-weight:700;' : ''}${p.st === 'deny' ? 'color:#dc2626' : ''}">${gesc(p.l)}</span>`).join(', ');
   const sib = g.cy.nodes('.tgt').filter(n => n.data('t').machine === t.machine).length;
   tip.innerHTML = `<h4>${gesc(t.name || t.ip)} · ${gesc(t.ip)}</h4><div><span class="k">Zone</span> ${gesc(t.zone)} · <span class="k">type</span> ${gesc(t.type)}</div>`
-    + (t.multi ? `<div><span class="k">Machine</span> ${gesc(t.machine)}, ${sib} of its Interfaces here</div>` : '')
+    + (t.multi ? `<div><span class="k">Machine</span> ${gesc(t.machine)}${t.why ? ` (${gesc(t.name)}: ${gesc(t.why)})` : ''}, ${sib} of its Interfaces here</div>` : '')
     + `<div><span class="k">verdict</span> <b>${t.verdict}</b></div>` + (t.ports.length ? `<div><span class="k">open ports</span> ${ports}</div>` : '')
     + `<div><span class="k">Flow Policy</span> ${pol}</div>`; }
   const r = g.cy.container().getBoundingClientRect(), {x, y} = ev.renderedPosition || ev.target.renderedPosition();

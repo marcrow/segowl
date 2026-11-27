@@ -21,6 +21,7 @@ class Host:
     name: str
     extra: dict[str, str] = field(default_factory=dict)  # free columns (owner, criticality...), no logic
     joined: str = ""  # Machine name from machine_names.csv when it differs from the real name (ADR 0006)
+    why: str = ""  # why it is in its joined Machine ("suffix -adm", "same-machine, line 4"), "" if named so
 
     @property
     def machine(self) -> str:
@@ -78,11 +79,12 @@ def _join_machines(inv: Inventory, path: str) -> None:
         return
     from segowl import machine_names
 
-    machine_of = machine_names.load(path, {h.name for h in inv.values() if h.name}).machine_of
+    res = machine_names.load(path, {h.name for h in inv.values() if h.name})
     tags: dict[str, list[str]] = {}
     for h in inv.values():
-        if h.name and machine_of.get(h.name, h.name) != h.name:
-            h.joined = machine_of[h.name]
+        if h.name:
+            m = res.machine_of[h.name]
+            h.joined, h.why = ("" if m == h.name else m), res.machines[m].names[h.name]
         tags.setdefault(h.machine, []).extend(t.strip() for t in h.extra.get("tags", "").split(","))
     joined = {h.joined for h in inv.values() if h.joined}
     for h in inv.values():

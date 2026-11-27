@@ -52,6 +52,13 @@ The **Port Group** chips filter every tab at once. Matrix cells show in a toolti
 verdict. The **Show exclusions** toggle reveals excluded ports and masked Findings greyed out in every table
 (state saved in localStorage). Diagrams, Pivot cards and Diff are not affected.
 
+**Joined Machines**: when the Mission's `machine_names.csv` joins several names into one Machine (see
+[Machine names](machine-names.md)), the report header counts the joins, and the Pivot Machines tab lists
+each joined Machine with its real names and what joined them (`srv001 · srv001-adm (suffix -adm)`,
+`old-box-17 (same-machine, line 4)`): the reader checks every join without the Mission folder. The Pivot
+card, the Per target pane (its picker finds a Machine by any of its real names) and the diagram tooltips
+repeat them.
+
 **Derived tags** from [Automations](automations.md) appear as extra columns in the inventory tables (Global
 view, Per source, Per target) alongside manual tags. When exclusion Automations mask open observations, the
 report metadata warns about hidden Findings and Pivot Machines.

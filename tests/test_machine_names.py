@@ -167,3 +167,22 @@ def test_a_source_scripts_skip_every_interface_of_its_joined_machine(tmp_path):
     targets = Mission(tmp_path).targets("10.0.0.9")
     assert "10.0.1.9" not in targets and "10.0.1.1" in targets
     assert Mission(tmp_path).targets("10.0.0.9", tags=["admin"]) == ["10.0.0.1", "10.0.1.1"]  # tags add up
+
+
+# ---------------------------------------------------------------- the report (ticket 04)
+def test_report_shows_each_joined_machine_real_names_and_why(tmp_path, as_built):
+    from segowl.analysis import analyze
+    from segowl.nmap import parse_scan
+    from segowl.render.html import write_html
+
+    inv = _joined_mission(tmp_path)
+    scan = tmp_path / "10.0.0.9.gnmap"
+    scan.write_text("Host: 10.0.0.1 ()\tPorts: 22/open/tcp//ssh///\n")
+    a = analyze(inv, {"10.0.0.9": [parse_scan(str(scan), "10.0.0.9")]}, [])
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
+    assert "2 Machine(s) joined by machine_names.csv" in doc  # header
+    assert "<th>srv001</th><td>srv001 · srv001-adm (suffix -adm)</td>" in doc  # the list, Pivot tab
+    assert '<small class="muted">srv001 · srv001-adm (suffix -adm)</small>' in doc  # Pivot card
+    assert "srv001 (srv001-adm) · 10.0.0.1, 10.0.1.1" in doc  # Per target picker: real names searchable
+    assert "Joined Machine: srv001 · srv001-adm (suffix -adm)" in doc
+    assert '"why": "suffix -adm"' in doc or '"why":"suffix -adm"' in doc  # diagram tooltip

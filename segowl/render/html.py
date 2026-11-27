@@ -416,6 +416,43 @@ def _names(a: Analysis, ips: list[str], cap: int = 5) -> str:
     return txt + (f" +{len(ips) - cap}" if len(ips) > cap else "")
 
 
+def _joins(a: Analysis) -> dict[str, dict[str, str]]:
+    """Machines joined by machine_names.csv: Machine -> real name -> why ("" bears the Machine's name)."""
+    joined = {h.joined for h in a.inv.values() if h.joined}
+    out: dict[str, dict[str, str]] = {}
+    for h in a.inv.values():
+        if h.machine in joined:
+            out.setdefault(h.machine, {})[h.name] = h.why
+    return out
+
+
+def _real_names(names: dict[str, str]) -> str:
+    """A joined Machine's real names, each with what joined it."""
+    return " · ".join(html.escape(n + (f" ({w})" if w else "")) for n, w in names.items())
+
+
+def _joins_html(a: Analysis) -> str:
+    """The joins applied, for the reader to verify each one without the Mission folder."""
+    joins = _joins(a)
+    if not joins:
+        return (
+            "<br><small>Machines are grouped by inventory name: a device known under two names is not "
+            "detected unless <code>machine_names.csv</code> joins them, so this list is not "
+            "exhaustive.</small>"
+        )
+    rows = "".join(
+        f"<tr><th>{html.escape(m)}</th><td>{_real_names(names)}</td></tr>" for m, names in joins.items()
+    )
+    return (
+        f"<br><small>Machines are grouped by inventory name, and {len(joins)} Machine(s) by "
+        "<code>machine_names.csv</code>: a device known under names it does not join is not detected."
+        "</small><details><summary>"
+        f"{len(joins)} joined Machine(s), with their real names and what joined them</summary>"
+        '<table class="fit"><thead><tr><th>Machine</th><th>real names (what joined them)</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table></details>"
+    )
+
+
 def _worst_ports(ports: Iterable[dict]) -> list[dict]:
     """Diagram ports merged by label, each with its worst Flow Policy status."""
     rank, out = {DENY: 3, UNDECLARED: 2, ALLOW: 1}, {}
@@ -506,7 +543,7 @@ def _pivots_html(a: Analysis) -> str:
     """One card per Pivot Machine: who reaches it (In) and, for each of its other Zones, what the rebound
     adds to what each Source Zone already reaches directly (Out). Bypasses first; nothing new: folded."""
     inv, st, e = a.inv, a.pair_status(a.matrix), html.escape
-    cards = []
+    cards, joins = [], _joins(a)
     for machine, hits in a.pivots.items():
         rbs = rebounds(a.matrix, inv, machine, hits)
         n_bypass = sum(any(r.bypass(z) for z in r.gain) for r in rbs)
@@ -568,7 +605,8 @@ def _pivots_html(a: Analysis) -> str:
                 "nothing to "
                 f"what the Source Zones already reach</summary>{body}</details>"
             )
-        head = f'<div class="ph"><b class="pm">{e(machine)}</b> {zones} {badge}</div>'
+        real = f'<br><small class="muted">{_real_names(joins[machine])}</small>' if machine in joins else ""
+        head = f'<div class="ph"><b class="pm">{e(machine)}</b> {zones} {badge}{real}</div>'
         cards.append(
             (
                 -n_bypass,
@@ -649,8 +687,8 @@ def _pivots_tab(a: Analysis) -> str:
         "OPEN: whoever holds it lands in all its Zones at once (a rebound). Each card shows who reaches it "
         "(In) and, for each of its other Zones, which Interfaces the rebound adds to what the Source Zone "
         "reaches directly (Out). Adds everything: a <b>bypass</b> of the segmentation. Bypasses first."
-        "<br><small>Machines are grouped by inventory name: a device known under two names is not detected, "
-        "so this list is not exhaustive.</small></div>"
+        + _joins_html(a)
+        + "</div>"
         + _diagram_legend(a.policy is not None, graph=True).removesuffix("</div>")
         + rebound
         + _pivots_html(a)
@@ -729,9 +767,12 @@ def _pertarget_tab(a: Analysis) -> str:
         for m, ips in machines.items()
         if any(d in r and r[d].verdict >= ALIVE for r in a.matrix.values() for d in ips)
     }
-    e = html.escape
+    e, joins = html.escape, _joins(a)
+    # a joined Machine's real names are searchable too
+    label = {m: f"{m} ({', '.join(n for n in names if n != m)})" for m, names in joins.items()}
     opts = "".join(
-        f'<option value="{e(m)} · {e(", ".join(ips))} · {e(", ".join(sorted({inv[i].zone for i in ips})))}" '
+        f'<option value="{e(label.get(m, m))} · {e(", ".join(ips))} · '
+        f'{e(", ".join(sorted({inv[i].zone for i in ips})))}" '
         f'data-k="tgt_{hid(ips[0])}">'
         for m, ips in reached.items()
     )
@@ -753,6 +794,7 @@ def _pertarget_tab(a: Analysis) -> str:
             f'<div class="tgtpane sec" id="{key}">'
             f'<h2>{e(m)} <span class="tag">{len(ips)} Interface(s) · {e(zones)}</span>'
             f'<span class="tag">{len(total)} port(s) open on the Machine</span></h2>'
+            + (f'<p class="muted">Joined Machine: {_real_names(joins[m])}</p>' if m in joins else "")
             + _graph(_target_graph(a, m, ips))
             + _diagram_legend(a.policy is not None, graph=True)
             + f"<h3>Open ports per Interface, and from which Source {copy_all}</h3>"
@@ -849,7 +891,7 @@ def _node(a: Analysis, ip: str, multi: set[str]) -> dict:
         "type": h.htype,
         "machine": h.machine,
         "multi": h.machine in multi,
-    }
+    } | ({"why": h.why} if h.why else {})
 
 
 def _palettes(a: Analysis) -> str:
@@ -1306,6 +1348,8 @@ def write_html(a: Analysis, out_dir: str) -> str:
         auto_meta += f" · {n_tags} derived tag(s) from Automations"
     if a.automation_warnings:
         auto_meta += f' · <span class="warn">{html.escape(a.automation_warnings[0])}</span>'
+    if n_joins := len(_joins(a)):
+        auto_meta += f" · {n_joins} Machine(s) joined by machine_names.csv (listed in Pivot Machines)"
     meta = (
         f"{len(a.inv)} targets · {len(a.sources)} Source(s) · {n_scans} Scan(s) · "
         f"{len(a.unknown)} host(s) outside the inventory · {len(a.orphan)} ignored Scan(s)" + auto_meta
