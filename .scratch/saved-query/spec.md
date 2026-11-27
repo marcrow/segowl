@@ -30,8 +30,8 @@ The base queries cannot be written with today's fields (`port`, `state`, `protoc
 | `source` | the Source, by name or IP | no |
 | `from` | the Source's Zone | no |
 | `policy` | `allow`, `deny` or `undeclared`: the Flow Policy verdict of an OPEN observation (empty otherwise) | yes |
-| `cross` | `yes` when the Interface is in another Zone than the Source | yes |
-| `pivot` | `yes` on an OPEN observation of a Pivot Machine (GLOSSARY) | yes |
+| `cross` | `true` when the Interface is in another Zone than the Source | yes |
+| `pivot` | `true` on an OPEN observation of a Pivot Machine (GLOSSARY) | yes |
 
 `has()` is unchanged: it selects **Machines** (any of their observations, from any Source, matches the inner
 condition) and keeps **all** their observations. What to draw is chosen by terms outside `has()`; "seen from one
@@ -52,7 +52,7 @@ port = 22 and state = open) and source = pc-users and port = 3389 and state = op
 - Source toggles above the diagram: one per Source with its Interface count, several on at once; a view filter,
   not saved with the query (to save it, write `source`).
 - "Show the matched Machines' other Interfaces" (on by default): the other Interfaces of the matched Machines are
-  drawn grey, tied to their Machine, so `zone = Admin and pivot = yes` still shows where the Machine leads.
+  drawn grey, tied to their Machine, so `zone = Admin and pivot = true` still shows where the Machine leads.
 - One diagram: Sources on one side, Zone frames with their Interfaces, flows coloured by the worst Flow Policy
   status, non-open flows grey dashed, the Interfaces of one Machine tied. The report diagrams' options apply
   (right-click: arrangement, ports on the links or on the blocks), remembered the same way.
