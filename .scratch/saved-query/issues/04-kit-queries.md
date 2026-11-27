@@ -1,6 +1,6 @@
 # Base Saved Queries in the shipped Auditor Kit
 
-Status: ready-for-agent
+Status: done
 Blocked by: 03
 Spec: ../spec.md
 Type: task
@@ -16,3 +16,10 @@ Type: task
 ## Acceptance
 
 - A new Mission shows the base queries under "From the Auditor Kit"; each runs without error on the lab Mission.
+
+## Comments
+
+- Done. The base queries live in the shipped kit (`segowl/kits/segmentation/saved_queries.ini`, `saved_queries.SHIPPED`)
+  and show under "From the Auditor Kit" in every Mission (a Mission query of the same name replaces one).
+  `saved_queries.ini` joined `kits.FILES`: "Save as a kit" keeps the portable queries, applying merges new names.
+  Test: every shipped query runs without error on `mission-lab`.

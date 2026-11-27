@@ -1,8 +1,8 @@
 """Saved Queries (GLOSSARY): named conditions, in the Automation language, drawn live as a diagram.
 
-Stored in saved_queries.ini (stdlib configparser), one section per query: `condition = …`. The shipped base
-queries (defaults/saved_queries.ini) show as "From the Auditor Kit"; a Mission query of the same name replaces
-one. Read-only on the observations: running a query changes no file.
+Stored in saved_queries.ini (stdlib configparser), one section per query: `condition = …`. The shipped
+kit's base queries (kits/segmentation/saved_queries.ini) show as "From the Auditor Kit"; a Mission query of
+the same name replaces one. Read-only on the observations: running a query changes no file.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from segowl.port_groups import HIGHLIGHT, PortGroups
 from segowl.ports import format_ranges, in_port_set, port_label
 
 FILE = "saved_queries.ini"
-SHIPPED = Path(__file__).resolve().parent / "defaults" / FILE
+SHIPPED = Path(__file__).resolve().parent / "kits" / "segmentation" / FILE  # the shipped kit's base queries
 MAX_ROWS = 20_000  # ponytail: matches sent to the page; a -Pn query without state can exceed it, page says so
 
 

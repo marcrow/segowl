@@ -477,6 +477,7 @@ def test_old_urls_redirect_and_every_screen_is_linked_from_every_page(served):
         "/scans",
         "/automations",
         "/policy",
+        "/queries",
         "/report",
     ]
     for url in screens:
@@ -489,9 +490,12 @@ def test_kit_tab_says_which_known_kit_the_mission_copies(mission, tmp_path):
     mission = Mission(mission.path, tmp_path / "cfg")
     assert mission.kit_match() == "no kit file: shipped defaults"
     shutil.copy(kits.SHIPPED / "segmentation" / "scan_profiles.csv", mission.path)
+    assert mission.kit_match() == "Scan Profiles same as kit segmentation"  # the kit also has Saved Queries
+    shutil.copy(kits.SHIPPED / "segmentation" / "saved_queries.ini", mission.path)
     assert mission.kit_match() == "same as kit segmentation"
     (mission.path / "port_groups.csv").write_text("group;ports\nops;22\n")
-    assert mission.kit_match() == "Scan Profiles same as kit segmentation"
+    assert mission.kit_match() == "Scan Profiles, Saved Queries same as kit segmentation"
+    (mission.path / "saved_queries.ini").unlink()
     mine = tmp_path / "kits" / "k"  # holds a port_groups.csv the Mission lacks: not the same
     mine.mkdir(parents=True)
     (mine / "scan_profiles.csv").write_text("name;ports;options\nquick;22;\n")
@@ -806,3 +810,32 @@ def test_saving_a_query_does_not_regenerate_the_report_and_renames_follow(missio
     assert mission_state(mission.path) == state  # not a report input
     mission.rename("zone", "data", "data2", mission.inventory()["fp"])
     assert "condition = from = audit and zone = data2\n" in mission.text("saved_queries.ini")
+
+
+# ---------------------------------------------------------------- saved-query 04: base queries in the kit
+
+
+def test_a_new_mission_shows_the_base_queries_and_each_runs():
+    lab = Path(__file__).parent.parent / "mission-lab"
+    m = Mission(lab)
+    q = m.queries()
+    assert len(q["kit"]) >= 5 and all(x["portable"] for x in q["kit"])
+    for x in q["kit"]:
+        assert "error" not in m.run_query({"condition": x["condition"]}), x["name"]
+
+
+def test_a_kit_keeps_the_portable_queries_and_applying_it_merges_them(mission, tmp_path):
+    mine = tmp_path / "kits"
+    mine.mkdir()
+    mission.save_query({"name": "rdp", "condition": "port = 3389 and state = open", "fp": ""})
+    q = mission.save_query(
+        {"name": "dmz", "condition": "zone = dmz", "fp": fingerprint(mission.file("saved_queries.ini"))}
+    )
+    kits.save_kit(mission.path, [mine], mine, "k")
+    assert (
+        mine / "k" / "saved_queries.ini"
+    ).read_text() == "[rdp]\ncondition = port = 3389 and state = open\n\n"
+    (mission.path / "saved_queries.ini").write_text("[dmz]\ncondition = zone = dmz\n")
+    kits.apply_kit(mission.path, [mine], mine, "k", ["saved_queries.ini"])
+    assert [x["name"] for x in mission.queries()["mission"]] == ["dmz", "rdp"]
+    assert q["fp"]

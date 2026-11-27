@@ -1,6 +1,6 @@
 // SegOWL — Auditor Kits page (ticket 06). The server does every file operation (segowl/kits.py).
 "use strict";
-const SHORT = {"port_groups.csv": "Port Groups", "scan_profiles.csv": "Scan Profiles", "port_labels.csv": "Port Labels", "automations.ini": "Automations"};
+const SHORT = {"port_groups.csv": "Port Groups", "scan_profiles.csv": "Scan Profiles", "port_labels.csv": "Port Labels", "automations.ini": "Automations", "saved_queries.ini": "Saved Queries"};
 const rows = text => text.split(/\r?\n/).slice(1).filter(l => l.trim() && !l.startsWith("#")).length;
 
 let D = null, open = null, zip = null;

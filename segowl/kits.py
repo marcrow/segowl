@@ -1,9 +1,10 @@
-"""Auditor Kits: reusable config (Port Groups, Scan Profiles, Port Labels, portable Automations).
+"""Auditor Kits: reusable config (Port Groups, Scan Profiles, Port Labels, portable Automations and Saved
+Queries).
 
 A kit never holds client data, by construction: only the kit files are ever read or written, and
 Scan Profiles refuse the options that would carry targets (scan_profiles.DENIED). Applying a kit copies
 the files the auditor picks, after a row-level diff; a file the kit lacks or that is not picked is left
-as it is in the Mission. Automations are merged (new sections added, existing kept).
+as it is in the Mission. Automations and Saved Queries are merged (new sections added, existing kept).
 
 Kit folders: the shipped one (read-only) and the folders listed in <config>/kit_dirs, one per line;
 every sub-folder of a kit folder is a kit.
@@ -22,7 +23,8 @@ from segowl import scan_profiles as sp
 from segowl.port_groups import load_port_groups
 from segowl.scan_profiles import NAME_RE
 
-FILES = ("port_groups.csv", "scan_profiles.csv", "port_labels.csv", "automations.ini")
+FILES = ("port_groups.csv", "scan_profiles.csv", "port_labels.csv", "automations.ini", "saved_queries.ini")
+INI = ("automations.ini", "saved_queries.ini")  # portable sections only, merged on apply
 SHIPPED = Path(__file__).resolve().parent / "kits"
 
 
@@ -88,13 +90,40 @@ def _save_portable_automations(mission: Path, kit: Path) -> None:
         (kit / "automations.ini").unlink(missing_ok=True)
 
 
+def _save_portable_queries(mission: Path, kit: Path) -> None:
+    """Copy only the portable Saved Queries (no Zone, Machine or Source named) from the Mission to the kit."""
+    from segowl import saved_queries as sq
+
+    try:
+        qs = [q for q in sq.load(mission / sq.FILE) if sq.portable(q.condition)]
+    except ValueError:
+        qs = []
+    if qs:
+        kit.mkdir(parents=True, exist_ok=True)
+        sq.save(kit / sq.FILE, qs)
+    else:
+        (kit / sq.FILE).unlink(missing_ok=True)
+
+
+def _merge_queries(mission: Path, kit: Path) -> None:
+    """Add the kit's Saved Queries the Mission has no query of that name for."""
+    from segowl import saved_queries as sq
+
+    if not (kit / sq.FILE).is_file():
+        return
+    mine = sq.load(mission / sq.FILE)
+    names = {q.name for q in mine}
+    sq.save(mission / sq.FILE, mine + [q for q in sq.load(kit / sq.FILE) if q.name not in names])
+
+
 def save_kit(mission: Path, dirs: list[Path], kit_dir: Path, name: str, overwrite: bool = False) -> Path:
     path = _new_kit(dirs, kit_dir, name, overwrite)
-    csv_files = [n for n in FILES if n != "automations.ini"]
+    csv_files = [n for n in FILES if n not in INI]
     if not any((mission / n).is_file() for n in FILES):
         raise ValueError(f"Nothing to save: the Mission has none of {', '.join(FILES)}")
     _copy(mission, path, csv_files)
     _save_portable_automations(mission, path)
+    _save_portable_queries(mission, path)
     for n in csv_files:  # an overwritten kit mirrors the Mission
         if not (mission / n).is_file():
             (path / n).unlink(missing_ok=True)
@@ -171,13 +200,15 @@ def apply_kit(
     unknown = [n for n in files if n not in FILES or not (kit / n).is_file()]
     if unknown:
         raise ValueError(f"Not in kit {name}: {', '.join(unknown)}")
-    csv_files = [n for n in files if n != "automations.ini"]
-    has_auto = "automations.ini" in files
+    csv_files = [n for n in files if n not in INI]
+    has_auto, has_queries = "automations.ini" in files, "saved_queries.ini" in files
     with tempfile.TemporaryDirectory() as tmp:  # the Mission's config as it would be after the apply
         _copy(mission, Path(tmp))
         _copy(kit, Path(tmp), csv_files)
         if has_auto:
             _merge_automations(Path(tmp), kit)
+        if has_queries:
+            _merge_queries(Path(tmp), kit)
         errors = check(Path(tmp))
     if not dry:
         if not files:
@@ -187,6 +218,8 @@ def apply_kit(
         _copy(kit, mission, csv_files)
         if has_auto:
             _merge_automations(mission, kit)
+        if has_queries:
+            _merge_queries(mission, kit)
     return {"diff": diff(mission, kit), "errors": errors}
 
 
@@ -236,6 +269,13 @@ def check(folder: Path) -> list[str]:
             load_automations(auto_file)
         except ValueError as e:
             errors.append(str(e).replace(str(folder) + os.sep, ""))
+    if (folder / "saved_queries.ini").is_file():
+        from segowl import saved_queries as sq
+
+        try:
+            sq.load(folder / sq.FILE, groups)
+        except ValueError as e:
+            errors.append(str(e))
     return errors
 
 

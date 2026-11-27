@@ -1326,6 +1326,8 @@ TITLES = {
     "scan_profiles.csv": "Scan Profiles",
     "port_groups.csv": "Port Groups",
     "port_labels.csv": "Port Labels",
+    "automations.ini": "Automations",
+    "saved_queries.ini": "Saved Queries",
 }
 REDIRECTS = {"/mission": "/", "/profiles": "/kit/profiles", "/kits": "/kit/kits", "/kit": "/kit/profiles"}
 
