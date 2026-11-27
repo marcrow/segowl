@@ -238,21 +238,43 @@ class Analysis:
     derived_tags: dict[str, set[str]] = field(default_factory=dict)
     automation_warnings: list[str] = field(default_factory=list)  # warnings from Automation evaluation
     exclusion_stats: list = field(default_factory=list)  # ExclusionStats from run_automations
+    _scan_rows: dict[str, Row] = field(default_factory=dict, init=False, repr=False, compare=False)
 
-    @property
+    @cached_property
+    def ordered_ips(self) -> list[str]:
+        return ordered_ips(self.inv)
+
+    @cached_property
     def sources(self) -> list[str]:
-        return [ip for ip in ordered_ips(self.inv) if ip in self.matrix]
+        return [ip for ip in self.ordered_ips if ip in self.matrix]
+
+    @cached_property
+    def zone_palette(self) -> dict[str, tuple[str, str, str]]:
+        from segowl.render.common import zone_palette  # local: render.common imports analysis
+
+        return zone_palette(self.inv)
+
+    @cached_property
+    def machine_palette(self) -> dict[str, tuple[str, str, str]]:
+        from segowl.render.common import machine_palette  # local: render.common imports analysis
+
+        return machine_palette(self.inv)
 
     def in_group(self, group: str) -> Callable[[Port], bool]:
         port_set = self.port_groups.get(group, {})
         return lambda port: in_port_set(port, port_set)
 
     def scan_row(self, scan: Scan) -> Row:
-        """What one Scan alone saw of the inventory (Self excluded): the unit of a Scan Diff."""
-        targets = self.matrix[scan.source]
-        return {
-            d: source_view_cell([(scan, rec)], self.force_pn) for d, rec in scan.hosts.items() if d in targets
-        }
+        """What one Scan alone saw of the inventory (Self excluded): the unit of a Scan Diff. Memoised: the
+        report asks it once per table row."""
+        if scan.path not in self._scan_rows:
+            targets = self.matrix[scan.source]
+            self._scan_rows[scan.path] = {
+                d: source_view_cell([(scan, rec)], self.force_pn)
+                for d, rec in scan.hosts.items()
+                if d in targets
+            }
+        return self._scan_rows[scan.path]
 
     @cached_property
     def decisions(self) -> dict[tuple[str, str, Port], Rule | None]:

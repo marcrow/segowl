@@ -269,7 +269,7 @@ def _source_table_html(src: str, a: Analysis) -> str:
     if a.derived_tags and "tags" not in extras:
         extras = [*extras, "tags"]
     rows = []
-    for d in ordered_ips(inv):
+    for d in a.ordered_ips:
         if inv[d].machine == inv[src].machine:
             continue
         c = row.get(d, Cell())
@@ -427,8 +427,8 @@ def _worst_ports(ports: Iterable[dict]) -> list[dict]:
 def _pivot_graph(a: Analysis, machine: str, hits: list, rbs: list[Rebound]) -> dict:
     """In: each Interface reached <- the Source Zones reaching it (ports). Out: each rebound Interface -> its
     Zone."""
-    inv, multi, pal = a.inv, set(machine_palette(a.inv)), zone_palette(a.inv)
-    ifaces = [ip for ip in ordered_ips(inv) if inv[ip].machine == machine]
+    inv, multi, pal = a.inv, set(a.machine_palette), a.zone_palette
+    ifaces = [ip for ip in a.ordered_ips if inv[ip].machine == machine]
     nodes = []
     # In: one card per Interface reached, listing each Source Zone reaching it and its ports. One edge per
     # card, cards in the Interfaces' order: no edge crosses another.
@@ -540,7 +540,7 @@ def _pivots_html(a: Analysis) -> str:
             f'<span class="pl">{_ports_html(ports, a.highlight)}</span></td></tr>'
             for s, d, ports in sorted(hits, key=lambda h: (inv[h[0]].zone, h[0], h[1]))
         )
-        zones = " ".join(_zone_tag(inv[i].zone) for i in ordered_ips(inv) if inv[i].machine == machine)
+        zones = " ".join(_zone_tag(inv[i].zone) for i in a.ordered_ips if inv[i].machine == machine)
         badge = (
             f'<span class="byp">{n_bypass} bypass</span>'
             if n_bypass
@@ -586,7 +586,7 @@ def _pivots_html(a: Analysis) -> str:
 def _zone_graph(a: Analysis) -> dict:
     """Global view diagram: one node per Zone, one link per Zone pair passing (OPEN, reachable or alive), each
     open port with the worst Flow Policy status it has between those two Zones."""
-    inv, pal = a.inv, zone_palette(a.inv)
+    inv, pal = a.inv, a.zone_palette
     port_st: dict[tuple[str, str, Port], str] = {}
     for (s, d, p), rule in a.decisions.items():
         k, st = (inv[s].zone, inv[d].zone, p), UNDECLARED if rule is None else rule.action
@@ -723,7 +723,7 @@ def _pertarget_tab(a: Analysis) -> str:
     """Mirror of Per source, per Machine: pick it (name, IP or Zone), see who reaches each Interface."""
     inv, st, labels = a.inv, a.pair_status(a.matrix), _labels(a)
     machines = defaultdict(list)
-    for d in ordered_ips(inv):
+    for d in a.ordered_ips:
         machines[inv[d].machine].append(d)
     reached = {
         m: ips
@@ -766,7 +766,7 @@ def _pertarget_tab(a: Analysis) -> str:
         f"<tr><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>"
         f"<td>{e(inv[s].short)}</td><td>{e(inv[s].zone)}</td>"
         f"{_flow_row(a, s, d, c, st)}<td>{FLOW[st[(s, d)]][1] if (s, d) in st else ''}</td></tr>"
-        for d in ordered_ips(inv)
+        for d in a.ordered_ips
         for s in a.sources
         if (c := a.matrix[s].get(d)) is not None and c.verdict >= ALIVE
     )
@@ -774,7 +774,7 @@ def _pertarget_tab(a: Analysis) -> str:
         f'<tr class="xrow"><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>'
         f"<td>{e(inv[s].short)}</td><td>{e(inv[s].zone)}</td>"
         f"{_flow_row(a, s, d, c, st)}<td></td></tr>"
-        for d in ordered_ips(inv)
+        for d in a.ordered_ips
         for s in a.sources
         if (c := a.matrix[s].get(d)) is not None
         and c.was is not None
@@ -836,12 +836,12 @@ def _node(a: Analysis, ip: str, multi: set[str]) -> dict:
 
 
 def _palettes(a: Analysis) -> dict:
-    return {"zones": zone_palette(a.inv), "machines": {m: c[1] for m, c in machine_palette(a.inv).items()}}
+    return {"zones": a.zone_palette, "machines": {m: c[1] for m, c in a.machine_palette.items()}}
 
 
 def _source_graph(a: Analysis, s: str) -> dict:
     """Per source diagram: the Source in the centre, the Interfaces it reaches in their Zone frames."""
-    inv, multi = a.inv, set(machine_palette(a.inv))
+    inv, multi = a.inv, set(a.machine_palette)
     return {
         "file": f"per-source-{inv[s].short}".replace(" · ", "-"),
         "center": _node(a, s, multi),
@@ -855,7 +855,7 @@ def _source_graph(a: Analysis, s: str) -> dict:
 def _target_graph(a: Analysis, machine: str, ips: list[str]) -> dict:
     """Per target diagram: the Machine as a frame holding its Interfaces, the Sources reaching them around it
     in their Zone frames (arrows towards the Machine)."""
-    multi = set(machine_palette(a.inv))
+    multi = set(a.machine_palette)
     nodes = []
     for s in a.sources:
         links = [
@@ -968,7 +968,7 @@ def _scans_tab(a: Analysis) -> str:
     inv, srcs = a.inv, a.sources
     head = "".join(f'<th title="{html.escape(inv[s].zone)}">{html.escape(inv[s].short)}</th>' for s in srcs)
     cov_rows = []
-    for d in ordered_ips(inv):
+    for d in a.ordered_ips:
         cells = []
         for s in srcs:
             c = a.matrix[s].get(d)
@@ -1232,7 +1232,7 @@ def _tabs(a: Analysis) -> list[tuple[str, str, str, str, Callable[[Analysis], st
         (
             "global",
             "Global view",
-            f"{len(zone_palette(a.inv))} zones",
+            f"{len(a.zone_palette)} zones",
             "diagram, zone and host matrices",
             _global_tab,
         ),
