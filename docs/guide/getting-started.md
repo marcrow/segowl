@@ -44,6 +44,7 @@ order:
 | **Scans** | Build the nmap command, target by Zone or Tag, download one script per Source, drop the results. |
 | **Automations** | Tag Machines or exclude observations based on Scan results. |
 | **Flow Policy** | Decide, Zone by Zone, what may cross. |
+| **Saved Queries** | Type a condition, see its diagram live; keep the useful ones. |
 | **Report** | The report, regenerated whenever a Mission file changes. |
 
 The app reads and writes the Mission folder and nothing else: you can edit the files by hand, the app and the

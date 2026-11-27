@@ -22,6 +22,7 @@ nav = [
     "guide/auditor-kit.md",
     "guide/automations.md",
     "guide/flow-policy.md",
+    "guide/saved-queries.md",
     "guide/report.md",
     "guide/lab.md",
     "guide/shortcuts.md",

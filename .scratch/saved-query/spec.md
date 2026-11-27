@@ -1,6 +1,6 @@
 # Saved Query: type a condition, see the diagram live
 
-Status: ready-for-agent (prototype validated: ticket 01, variant A)
+Status: done
 
 Vocabulary: `GLOSSARY.md` (Saved Query, Automation, Auditor Kit, Source, Interface).
 

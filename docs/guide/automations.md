@@ -78,6 +78,10 @@ exclusion to 17988 and 17990 — other ports on the same Machine are not affecte
 
 ## Writing a condition
 
+!!! tip "Try it first as a Saved Query"
+    [Saved Queries](saved-queries.md) draws what a condition matches as you type it: check it there, then paste
+    it into an Automation.
+
 **Automations › New Automation**: name it, pick the action (tag or exclude), write the condition. Two modes:
 **text** (type the expression, with syntax highlighting and autocomplete) and **visual** (clause builder for
 simple conditions). **Test** shows how many observations match before you save.

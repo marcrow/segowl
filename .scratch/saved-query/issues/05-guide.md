@@ -1,6 +1,6 @@
 # Guide: Saved Queries
 
-Status: ready-for-agent
+Status: done
 Blocked by: 03, 04
 Spec: ../spec.md
 Type: task
