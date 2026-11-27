@@ -1,6 +1,6 @@
 # Machine names: join one device's names into one Machine
 
-Status: needs-triage (prototype first: ticket 01)
+Status: done (tickets 01-07)
 
 Vocabulary: `GLOSSARY.md` (Machine, Naming Convention, Interface, Pivot Machine, Self, Machine Tag). Decision: `docs/adr/0006-naming-convention-merges-at-analysis.md`. Supersedes the "rule" part of `.scratch/machine-identity/` (the probabilistic suggestion stays there, needs-triage).
 

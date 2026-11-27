@@ -10,6 +10,7 @@ mission/
   flow_policy.csv          optional, the expected flows
   automations.ini          optional, condition → action rules
   scan_targeting.csv       optional, per-profile Zone/Tag targeting
+  machine_names.csv        optional, which inventory names are one Machine
   scans/<source_ip>/*.xml  any file name, one folder per Source
   report/                  generated
 ```
@@ -43,6 +44,9 @@ One row per Interface, the same name:
 
 A Machine spanning several Zones that a Source reaches is a **Pivot Machine**: a one-hop path from the
 Source's Zone to its other Zones. The report lists them.
+
+Names that differ per network (`srv001`, `srv001-adm`, from reverse DNS) can stay as they are:
+[Machine names](machine-names.md) joins them into one Machine without rewriting the inventory.
 
 ### Machine Tags
 

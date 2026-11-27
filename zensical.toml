@@ -17,6 +17,7 @@ nav = [
     "guide/philosophy.md",
     "guide/field-guide.md",
     "guide/mission-folder.md",
+    "guide/machine-names.md",
     "guide/scanning.md",
     "guide/auditor-kit.md",
     "guide/automations.md",
