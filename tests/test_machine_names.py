@@ -192,3 +192,70 @@ def test_an_untouched_fqdn_or_upper_case_name_carries_no_join_reason():
     r = mn.resolve(mn.Rules(suffixes=["-adm"]), ["DC01", "fs.corp.local"])
     assert r.machines["DC01"].names == {"DC01": ""}
     assert r.machines["fs.corp.local"].names == {"fs.corp.local": ""}
+
+
+# ---------------------------------------------------------------- Join and Separate (tickets 05, 06)
+GEST = ["srv001", "srv001-adm", "srv001-bck", "old-box-17", "legacy", "web", "web-adm", "srv003-adm"]
+
+
+def _m(text):
+    return mn.resolve(mn.parse(text)[0], GEST).machine_of
+
+
+def test_separate_an_affix_join_writes_different_machines_and_join_undoes_it():
+    text = mn.HEADER + "suffix;-adm\n"
+    sep, log, also = mn.separate(text, GEST, "srv001-adm")
+    assert log == ["+ different-machines;srv001;srv001-adm"] and also == []
+    assert _m(sep)["srv001-adm"] == "srv001-adm" and _m(sep)["srv003-adm"] == "srv003"
+    back, log = mn.join(sep, GEST, "srv001-adm", "srv001")
+    assert back == text and log == ["− different-machines;srv001;srv001-adm"]
+
+
+def test_join_writes_same_machine_and_separate_removes_it():
+    text = mn.HEADER + "suffix;-adm\n"
+    joined, log = mn.join(text, GEST, "old-box-17", "srv001")
+    assert log == ["+ same-machine;srv001;old-box-17"] and _m(joined)["old-box-17"] == "srv001"
+    back, log, also = mn.separate(joined, GEST, "old-box-17")
+    assert back == text and log == ["− same-machine;srv001;old-box-17"] and also == []
+
+
+def test_separating_the_middle_of_a_chain_names_the_others():
+    text = "same-machine;srv001;old-box-17\nsame-machine;old-box-17;legacy\n"
+    _, log, also = mn.separate(text, GEST, "old-box-17")
+    assert len(log) == 2 and also == ["legacy"]
+
+
+def test_a_gesture_never_writes_a_file_that_fails_to_load():
+    with pytest.raises(ValueError, match="would not load"):
+        mn.join("oops;x\n", GEST, "web", "srv001")
+    with pytest.raises(ValueError, match="already"):
+        mn.join("suffix;-adm\n", GEST, "web-adm", "web")
+
+
+# ---------------------------------------------------------------- the app (tickets 05, 06)
+def test_app_previews_a_draft_saves_it_and_refuses_one_that_does_not_load(tmp_path):
+    from segowl.app import Conflict, Mission
+
+    _joined_mission(tmp_path)
+    (tmp_path / mn.FILE).unlink()
+    m = Mission(tmp_path)
+    d = m.machine_names()
+    assert d["text"] == "" and d["preview"]["machines"] == [] and d["fp"] == ""
+    d = m.machine_names(d["text"], {"add": "suffix;-adm"})  # a new file starts with the help header
+    assert d["text"].startswith(mn.HEADER) and d["preview"]["rules"]["suffix"][0]["hits"] == 2
+    assert [x["name"] for x in d["preview"]["machines"]] == ["srv001", "srv009"]
+    assert not (tmp_path / mn.FILE).exists()  # a draft writes nothing
+    saved = m.save_machine_names(d["text"], "")
+    assert (tmp_path / mn.FILE).read_text() == d["text"]
+    with pytest.raises(Conflict):
+        m.save_machine_names(d["text"], "")  # stale fingerprint
+    with pytest.raises(ValueError, match="Not saved"):
+        m.save_machine_names(
+            d["text"] + "different-machines;srv001;srv001-adm\nsame-machine;srv001;srv001-adm\n", saved["fp"]
+        )
+    g = m.save_machine_names("", saved["fp"], {"separate": "srv001-adm"})  # a gesture: on disk, at once
+    assert g["log"] == ["+ different-machines;srv001;srv001-adm"]
+    assert g["preview"]["machine_of"]["10.0.1.1"] == "srv001-adm"
+    assert (tmp_path / "inventory.csv").read_text().count(
+        "srv001-adm"
+    ) == 1  # the inventory is never rewritten

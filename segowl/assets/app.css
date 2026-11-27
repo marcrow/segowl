@@ -262,3 +262,30 @@ nav{position:relative;align-items:stretch}.dd{position:relative;display:flex}
 .trail{display:flex;align-items:center;gap:6px;margin:12px 0 4px;flex-wrap:wrap}.trail i{color:#9aa3b2;font-style:normal}
 .trail span{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;background:#eef2f6;color:#6B7C93}
 .trail span.done{background:#dcf5e3;color:#14532d}.trail span.now{background:#fff3d6;color:#7a4a00;box-shadow:0 0 0 2px var(--amber)}
+/* Machine names tab (machine-names 05): affix chips, rules, live preview cards; amber = not saved yet */
+.mn-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;align-items:start;margin-top:10px}
+.mn-h{margin:12px 0 4px;font-weight:600;font-size:13px;display:flex;gap:8px;align-items:baseline}.mn-h:first-child{margin-top:0}.mn-h .muted{font-weight:400}
+.chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center;border:1px solid #c3cad6;border-radius:6px;padding:4px 6px;background:#fff;min-height:36px}
+.chips input{border:0!important;outline:0!important;flex:1;min-width:140px;padding:3px 4px!important;font-family:ui-monospace,monospace}
+.chips .pill{font-family:ui-monospace,monospace;background:#d8f6ff;color:#004f66;font-weight:600}
+.chips .pill .hits{font-weight:400;color:#33415c;font-family:inherit;font-size:11px}
+.pair{display:flex;gap:6px;align-items:center;margin:3px 0;font-size:12.5px}.pair .mono{background:var(--mist);border-radius:4px;padding:1px 6px}
+.pair .ln{color:var(--slate);font-size:11px;width:44px}.pair .x{cursor:pointer;color:var(--slate)}.pair .x:hover{color:var(--red)}
+.mn-big{font-size:26px;font-weight:700;color:var(--navy)}.mn-big.chg{color:#0077a3}
+.mach{border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin:6px 0;background:#fff}
+.mach.gone{opacity:.65;border-left:4px solid #c3cad6}
+.mach .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mach .hd b{font-family:ui-monospace,monospace;font-size:13.5px}
+.mach table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;margin-top:4px}.mach td{padding:2px 6px;border-top:1px solid #f1f4f8}
+.mach td.ip{font-family:ui-monospace,monospace;width:110px;color:#33415c}.mach td.z{width:80px}.mach td.mono{width:190px}
+.mach td.a{text-align:right;width:90px;white-space:nowrap}
+.mn-span{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;background:#fff3d6;color:#7a4a00}
+.mn-why{font-size:11.5px;color:var(--slate)}.mn-why.man{color:#7c4dff}.mn-why.apart{color:#8a1a1a}
+.mach.unsaved{border-left:4px solid var(--amber);background:#fffaf0}.mach tr.chg td{background:#fff3d6}
+.badge.unsv{background:#fff3d6;color:#7a4a00;font-weight:600}
+.chips .pill.unsv{background:#fff3d6;color:#7a4a00;outline:1.5px dashed var(--amber)}.pair.unsv .mono{background:#fff3d6;outline:1.5px dashed var(--amber)}
+.mn-hint{font-size:12px;color:#33415c;background:#f6fbff;border:1px solid #bfe9f7;border-radius:8px;padding:7px 10px;margin-top:12px;line-height:1.5}
+.mn-help{background:#f6fbff;border:1px solid #bfe9f7;border-radius:8px;padding:8px 12px;font-size:12px;line-height:1.5;margin-bottom:10px}
+.mn-help ul{margin:4px 0;padding-left:18px}.mn-help code,.mn-hint code{background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.mn-file{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.mn-file pre{background:var(--navy);color:#e6f7ff;border-radius:8px;padding:10px;font-size:11.5px;min-height:60px;white-space:pre}
+.mn-file pre .add{color:#7CFFA8}.mn-file pre .del{color:#ff9a9a;text-decoration:line-through}

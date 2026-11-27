@@ -7,6 +7,7 @@ never rewritten: the joined Machines are recomputed from the files on each gener
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -181,3 +182,118 @@ def add_line(text: str, line: str) -> str:
 def remove_lines(text: str, numbers: Iterable[int]) -> str:
     drop = set(numbers)
     return "".join(x for i, x in enumerate(text.splitlines(keepends=True), 1) if i not in drop)
+
+
+# ---------------------------------------------------------------- gestures (app): Join and Separate, inverses
+def _check(text: str, names: list[str]) -> Resolution:
+    rules, errors = parse(text)
+    res = resolve(rules, names)
+    if errors or res.errors:
+        raise ValueError("Refused: machine_names.csv would not load (" + "; ".join(errors + res.errors) + ")")
+    return res
+
+
+def _machine(res: Resolution, x: str) -> str:
+    """The Machine of `x`, a real name (any spelling) or a Machine name."""
+    if x in res.machines:
+        return x
+    return next((m for n, m in res.machine_of.items() if norm(n) == norm(x)), norm(x))
+
+
+def _members(res: Resolution, m: str) -> set[str]:
+    return {norm(n) for n in res.machines[m].names} | {norm(m)} if m in res.machines else {norm(m)}
+
+
+def _line(text: str, n: int) -> str:
+    return text.splitlines()[n - 1].strip()
+
+
+def join(text: str, names: Iterable[str], name: str, target: str) -> tuple[str, list[str]]:
+    """`name`'s Machine joined to `target`'s: drops a different-machines line between them, else writes
+    same-machine;<target Machine>;<name>. The new text and the lines removed (−) / written (+)."""
+    names = list(names)
+    res = _check(text, names)
+    mt, mn = _machine(res, target), _machine(res, name)
+    if mt == mn:
+        raise ValueError(f"{name} is already in Machine {mt}")
+    t_set, n_set = _members(res, mt), _members(res, mn)
+    rules, _ = parse(text)
+    cut = [ln for ln, a, b in rules.different if {a, b} & t_set and {a, b} & n_set]
+    log = [f"− {_line(text, ln)}" for ln in cut]
+    text = remove_lines(text, cut)
+    res = _check(text, names)
+    if _machine(res, name) != _machine(res, target):
+        line = f"same-machine;{mt};{norm(name)}"
+        text = add_line(text, line)
+        log.append(f"+ {line}")
+        _check(text, names)
+    return text, log
+
+
+def separate(text: str, names: Iterable[str], name: str) -> tuple[str, list[str], list[str]]:
+    """`name` out of its Machine: drops its same-machine lines, and if an affix still joins it writes
+    different-machines;<stem>;<name>. The new text, the lines removed/written, the other names split off."""
+    names = list(names)
+    res0 = _check(text, names)
+    k, before = norm(name), _machine(res0, name)
+    rules, _ = parse(text)
+    drop = [ln for ln, a, b in rules.same if k in (a, b)]
+    log = [f"− {_line(text, ln)}" for ln in drop]
+    text = remove_lines(text, drop)
+    res = _check(text, names)
+    if _machine(res, name) in {m.name for m in res.joined}:  # still joined: by an affix
+        s, used = stem(k, parse(text)[0])
+        if not used:
+            raise ValueError(
+                f"{name} is {before} (same name, case and domain ignored): rename it in the inventory"
+            )
+        line = f"different-machines;{s};{k}"
+        text = add_line(text, line)
+        log.append(f"+ {line}")
+        res = _check(text, names)
+    # a chain split: the names that leave the Machine's largest remaining part with it
+    others = [n for n in names if norm(n) != k and res0.machine_of[n] == before]
+    parts = Counter(res.machine_of[n] for n in others)
+    main = before if before in parts else (parts.most_common(1)[0][0] if parts else "")
+    return text, log, [n for n in others if res.machine_of[n] != main]
+
+
+# ---------------------------------------------------------------- the app's live preview (Machine names tab)
+def preview(text: str, rows: list[dict]) -> dict:
+    """What `text` declares and joins, for inventory `rows` ({ip, zone, name}): the rules with their line
+    numbers (and, for an affix, how many names it strips), the joined Machines with their Interfaces and why
+    each name is in, the errors. Never exits: an invalid draft is shown, not refused."""
+    rules, errors = parse(text)
+    names = [r["name"] for r in rows if r.get("name")]
+    res = resolve(rules, names)
+    lines = text.splitlines()
+    used = Counter(a for k in {norm(n) for n in names} for a in set(stem(k, rules)[1]))
+    out: dict = {"suffix": [], "prefix": [], "same": [], "different": []}
+    for n, row in csvfile.rows(text):
+        kind = row[0].lower()
+        if kind in ("suffix", "prefix") and len(row) > 1:
+            v = row[1].lower()
+            out[kind].append({"line": n, "text": lines[n - 1].strip(), "v": v, "hits": used[f"{kind} {v}"]})
+        elif kind in ("same-machine", "different-machines") and len(row) > 2:
+            key = "same" if kind == "same-machine" else "different"
+            out[key].append({"line": n, "text": lines[n - 1].strip(), "a": norm(row[1]), "b": norm(row[2])})
+    machines = []
+    for m in res.joined:
+        members = [
+            {"ip": r["ip"], "zone": r.get("zone", ""), "name": r["name"], "why": m.names[r["name"]]}
+            for r in rows
+            if r.get("name") in m.names
+        ]
+        zones = list(dict.fromkeys(x["zone"] for x in members))
+        machines.append({"name": m.name, "zones": zones, "members": members})
+    n_machines = len(res.machines) + sum(1 for r in rows if not r.get("name"))
+    return {
+        "rules": out,
+        "errors": errors + res.errors,
+        "machines": sorted(machines, key=lambda x: x["name"]),
+        "interfaces": len(rows),
+        "n_machines": n_machines,
+        "zones": sorted({r.get("zone", "") for r in rows} - {""}),  # the app's Zone colour order
+        "all": sorted(res.machines),  # every Machine name, for the Inventory's Join search (06)
+        "machine_of": {r["ip"]: res.machine_of[r["name"]] for r in rows if r.get("name")},
+    }

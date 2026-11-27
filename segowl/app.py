@@ -31,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from segowl import cli, kits
+from segowl import machine_names as mn
 from segowl import mission_files as mf
 from segowl import scan_profiles as sp
 from segowl.automations import Automation, ParseError, load_automations, parse_condition, save_automations
@@ -798,6 +799,43 @@ class Mission:
         tags = sorted(manual | auto_tags)
         return {"zones": zones, "machines": machines, "tags": tags}
 
+    # ---- Machine names (machine_names.csv, ADR 0006): the tab edits a draft, the Inventory's gestures save
+    def machine_names(self, text: str | None = None, op: dict | None = None) -> dict:
+        """The file on disk (or the draft `text`) with its preview, after the gesture `op` if any:
+        {add: line} | {remove: line number} | {join: [name, target]} | {separate: name}."""
+        text = self.text(mn.FILE) if text is None else text
+        rows = self.rows()
+        names = [r["name"] for r in rows if r.get("name")]
+        log: list[str] = []
+        also: list[str] = []
+        if op and "add" in op:
+            line = str(op["add"]).strip()
+            text, log = mn.add_line(text, line), [f"+ {line}"]
+        elif op and "remove" in op:
+            n = int(op["remove"])
+            log, text = [f"− {text.splitlines()[n - 1].strip()}"], mn.remove_lines(text, [n])
+        elif op and "join" in op:
+            text, log = mn.join(text, names, *op["join"])
+        elif op and "separate" in op:
+            text, log, also = mn.separate(text, names, op["separate"])
+        return {
+            "text": text,
+            "fp": fingerprint(self.file(mn.FILE)),
+            "log": log,
+            "also": also,
+            "preview": mn.preview(text, rows),
+        }
+
+    def save_machine_names(self, text: str, fp: str, op: dict | None = None) -> dict:
+        """Save the draft `text`, or `op` applied to the file on disk; refused if it would not load."""
+        with LOCK:
+            check_fingerprints({self.file(mn.FILE): fp})
+            d = self.machine_names(None if op else text, op)
+            if d["preview"]["errors"]:
+                raise ValueError("Not saved: " + "; ".join(d["preview"]["errors"]))
+            write_file(self.file(mn.FILE), d["text"])
+            return {**d, "fp": fingerprint(self.file(mn.FILE))}
+
     # ---- Sources, targets, Scans
     def rows(self) -> list[dict]:
         return [r for r in mf.read_inventory(self.text("inventory.csv"))[1] if r.get("ip")]
@@ -1139,6 +1177,7 @@ def _label(row: list) -> list[str]:
 NAV = [  # audit order; "" is the Overview, at /
     ("", "Overview"),
     ("inventory", "Inventory & Zones"),
+    ("machine-names", "Machine names"),
     ("kit", "Auditor Kit"),
     ("scans", "Scans"),
     ("automations", "Automations"),
@@ -1373,6 +1412,10 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                     f"{q.get('name', ['kit'])[0]}.zip",
                     mission.kit_zip(q.get("dir", [""])[0], q.get("name", [""])[0]),
                 ),
+                "/api/machine-names": lambda: self._json(mission.machine_names()),
+                "/machine-names": lambda: self._page(
+                    "Machine names", asset("machine_names.html"), "machine-names"
+                ),
                 "/inventory": lambda: self._page(
                     "Inventory", asset("inventory.html"), "inventory", tabulator
                 ),
@@ -1438,6 +1481,14 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
             try:
                 if url.path == "/api/inventory":
                     return self._json({"fp": mission.save_inventory(json.loads(body))})
+                if url.path == "/api/machine-names/preview":
+                    d = json.loads(body)
+                    return self._json(mission.machine_names(str(d.get("text", "")), d.get("op")))
+                if url.path == "/api/machine-names":
+                    d = json.loads(body)
+                    return self._json(
+                        mission.save_machine_names(str(d.get("text", "")), str(d.get("fp", "")), d.get("op"))
+                    )
                 if url.path == "/api/rename":
                     d = json.loads(body)
                     return self._json(

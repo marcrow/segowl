@@ -1,6 +1,6 @@
 # "Machine names" tab in the app
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 Spec: ../spec.md
 Type: task
@@ -21,3 +21,14 @@ Follows the validated prototype, variant A (branch `prototype/machine-names`) an
 
 - Saving writes `machine_names.csv`; hand edits made in a terminal show up on reload.
 - Docs: Overview (`segowl/assets/overview.html`) mentions the tab.
+
+## Comments
+
+Done: `/machine-names` (`machine_names.html`, `app_machine_names.js`, CSS in `app.css`). For 06:
+- The resolver stays in Python: `GET /api/machine-names` → `{text, fp, preview}`; `POST /api/machine-names/preview {text, op}` edits a draft;
+  `POST /api/machine-names {fp, op}` applies a gesture to the file on disk and saves it (`{text, fp}` saves a draft).
+  `op`: `{add: line}`, `{remove: n}`, `{join: [name, target]}`, `{separate: name}`; the reply carries `log` (lines −/+) and `also`
+  (names a chain split separates).
+- `preview.machine_of` (ip → Machine), `preview.all` (every Machine name, stems included), `preview.machines` (joined, with
+  members and why) feed the Inventory column and the Join search.
+- `machine_names.join` / `separate` are pure and refuse (ValueError) a file that would not load.
