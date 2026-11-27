@@ -6,6 +6,7 @@ const BASE = ["ip", "zone", "type", "name"];
 // ---------------------------------------------------------------- state
 let D = null, table = null, filterZone = null, dirty = false, saving = false, again = false, timer = null, hold = false, H = null;
 let dupSet = new Set(), nameCount = {}, SN = null; // SN: GET /api/scan-names
+let TF = null; // the Machine Tag filter (tag-filter 01, tag_filter.js)
 let MN = null, filterMachine = null; // MN: GET /api/machine-names (machine-names 06): the file and the Machines it resolves
 const rows = () => table.getData();
 const zoneNames = () => { const s = [...D.zones.map(z => z.name)]; rows().forEach(r => { if (r.zone && !s.includes(r.zone)) s.push(r.zone); }); return s; };
@@ -67,7 +68,12 @@ function analyse() {
   $("#val").innerHTML = (dupSet.size ? `<div class="err">Duplicate IP: ${[...dupSet].slice(0, 10).map(esc).join(", ")}. Not saved until fixed.</div>` : "")
     + (bad ? `<div class="err">${bad} row(s) with an invalid or missing IP. Not saved until fixed.</div>` : "")
     + (nz ? `<div class="warn">${nz} row(s) without Zone</div>` : "");
-  $("#cnt").textContent = `${rows().filter(r => r.ip).length} Interfaces · ${Object.keys(nameCount).length} named Machines`;
+  countLine();
+}
+function countLine() {
+  if (!table) return;
+  const all = rows().filter(r => r.ip).length, shown = table.getData("active").filter(r => r.ip).length;
+  $("#cnt").innerHTML = shown < all ? `<b>${shown}</b> of ${all} Interfaces shown` : `${all} Interfaces · ${Object.keys(nameCount).length} named Machines`;
 }
 
 // ---------------------------------------------------------------- zones sidebar
@@ -177,11 +183,11 @@ const allTags = () => [...new Set(rows().flatMap(r => parseTags(r.tags)))].sort(
 const parseTags = v => String(v || "").split(",").map(t => t.trim()).filter(Boolean);
 const joinTags = ts => ts.join(", ");
 function tagChips(v, machine) {
-  const manual = parseTags(v);
+  const manual = parseTags(v), on = new Set(TF ? TF.get() : []), hit = t => on.has(t) ? " hit" : "";
   const auto = (D && D.derived_tags && machine) ? (D.derived_tags[machine] || []).filter(t => !manual.includes(t)) : [];
   if (!manual.length && !auto.length) return "";
-  return manual.map(t => `<span class="pill${TAG_RE.test(t) ? "" : " badtok"}" title="${esc(t)}">${esc(t)}</span>`).join("")
-    + auto.map(t => `<span class="pill auto" title="${esc(t)} (derived from Automations)">${esc(t)}</span>`).join("");
+  return manual.map(t => `<span class="pill${TAG_RE.test(t) ? "" : " badtok"}${hit(t)}" title="${esc(t)}">${esc(t)}</span>`).join("")
+    + auto.map(t => `<span class="pill auto${hit(t)}" title="${esc(t)} (derived from Automations)">${esc(t)}</span>`).join("");
 }
 function tagEditor(cell, onRendered, success, cancel) {
   const cur = String(cell.getValue() || "");
@@ -225,15 +231,44 @@ function columns() {
       return esc(n) + (k > 1 ? ` <span class="pill" title="${k} Interfaces">${k} ifs</span>` : "")
         + (d ? `<span class="dns" title="Name from the Scans' DNS resolution: ${esc(d.fqdn)}&#10;resolved by ${esc(srcList(d.by))}&#10;Names from Scans may update it; edit it and it becomes yours.">DNS</span>` : ""); }},
     {title: "Machine", width: 260, headerSort: false, clipboard: false, headerTooltip: "The Machine machine_names.csv resolves this Interface to (read-only). Click it: show only this Machine. Right-click a row: join or separate.", formatter: c => machineCell(c.getRow().getData())},
-    {title: "tags", field: "tags", width: 220, editor: tagEditor, headerTooltip: "Free-form labels (e.g. windows, admin). Double-click to edit, type to add a tag to the selection. Shared across all Interfaces of a Machine.", formatter: c => { const d = c.getRow().getData(); return tagChips(c.getValue(), d.name || d.ip); }},
+    {title: "tags", field: "tags", width: 220, editor: tagEditor, headerTooltip: "Free-form labels (e.g. windows, admin). Double-click to edit, type to add a tag to the selection. Shared across all Interfaces of a Machine.", formatter: c => tagChips(c.getValue(), machineOf(c.getRow().getData()))},
   ];
   cols.push(...D.columns.filter(f => f !== "tags").map(f => ({title: f, field: f, editor: "input", width: 130})));
   return cols;
 }
 const selCells = () => (table.getRanges() || []).flatMap(r => r.getCells().flat()).filter(c => c.getColumn().getField());
-const applyFilter = () => { const q = $("#q").value.toLowerCase(), jo = $("#jo").checked;
-  table.setFilter(r => (!filterZone || r.zone === filterZone) && (!filterMachine || machineOf(r) === filterMachine) && (!jo || joinedOf(r))
-    && (!q || Object.values(r).concat(machineOf(r)).some(v => String(v).toLowerCase().includes(q)))); };
+// every filter but the Machine Tags one: the scope of the tag counts
+const baseFilter = () => { const q = $("#q").value.toLowerCase(), jo = $("#jo").checked;
+  return r => (!filterZone || r.zone === filterZone) && (!filterMachine || machineOf(r) === filterMachine) && (!jo || joinedOf(r))
+    && (!q || Object.values(r).concat(machineOf(r)).some(v => String(v).toLowerCase().includes(q))); };
+const applyFilter = () => { const ok = baseFilter(), sel = TF ? TF.get() : [], mt = sel.length ? machineTags() : null;
+  table.setFilter(r => ok(r) && (!mt || (r.ip && sel.every(t => mt.get(machineOf(r)).has(t))))); };
+
+// ---------------------------------------------------------------- Machine Tag filter (tag-filter 01): AND of manual + derived tags
+function machineTags() { // Machine -> its tags: every Interface's manual tags and the Automations' derived ones
+  const m = new Map(), der = (D && D.derived_tags) || {};
+  rows().forEach(r => { if (!r.ip) return; const k = machineOf(r);
+    if (!m.has(k)) m.set(k, new Set(der[k] || []));
+    parseTags(r.tags).forEach(t => m.get(k).add(t)); });
+  return m;
+}
+function tagNote() {
+  const sel = TF.get();
+  if (!sel.length) { $("#tagnote").innerHTML = ""; return; }
+  const n = new Set(table.getData("active").filter(r => r.ip).map(machineOf)).size;
+  $("#tagnote").innerHTML = `<div class="tagnote">Showing the Interfaces of ${n} Machine${n === 1 ? "" : "s"} tagged <b>${sel.map(esc).join(" + ")}</b>. Editing still works on what is shown.<a id="tagall">Show all</a></div>`;
+  $("#tagall").onclick = () => TF.set([]);
+}
+function buildTagFilter() {
+  TF = tagFilter($("#tagf"), {
+    tags: () => { const manual = new Set(allTags()), der = Object.values((D && D.derived_tags) || {}).flat();
+      return [...manual].map(t => [t, false]).concat([...new Set(der)].filter(t => !manual.has(t)).map(t => [t, true])).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])); },
+    machines: () => { const ok = baseFilter(), mt = machineTags(), seen = new Set();
+      rows().forEach(r => { if (r.ip && ok(r)) seen.add(machineOf(r)); });
+      return [...seen].map(k => mt.get(k)); },
+    onChange: () => { applyFilter(); table.redraw(true); },
+  });
+}
 const blank = () => Object.fromEntries([...BASE, ...D.columns].map(c => [c, c === "zone" ? (filterZone || "") : ""]));
 
 function series(vals, n) { // Excel-like: a trailing number increments (vm-01 → vm-02, 10.0.0.1 → 10.0.0.2), else repeat
@@ -275,7 +310,7 @@ function buildGrid() {
   });
   table.on("cellClick", (e, cell) => { if (e.ctrlKey || e.metaKey || e.shiftKey || !cell.getField() || selCells().length > 1) return; cell.edit(true); });
   table.on("rangeChanged", () => setTimeout(placeHandle)); table.on("rangeAdded", () => setTimeout(placeHandle));
-  table.on("scrollVertical", placeHandle); table.on("dataFiltered", () => setTimeout(placeHandle));
+  table.on("scrollVertical", placeHandle); table.on("dataFiltered", () => setTimeout(() => { placeHandle(); countLine(); if (TF) tagNote(); }));
 }
 
 function machineRenamePrompt(cell) {
@@ -562,7 +597,7 @@ function applyNames(p, own) {
   if (!D.columns.includes("tags")) D.columns.unshift("tags");
   SN = await api("/api/scan-names").catch(() => null);
   gotMN(await api("/api/machine-names").catch(() => ({text: "", fp: "", preview: {machines: [], machine_of: {}, why_of: {}, all: [], errors: []}})));
-  buildGrid(); wireToolbar();
+  buildGrid(); wireToolbar(); buildTagFilter();
   $("#npb").onclick = openNames;
   if (location.hash === "#names") table.on("tableBuilt", () => setTimeout(openNames)); // from the Scans line or the Flow Policy modal
 })();

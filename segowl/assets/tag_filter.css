@@ -1,0 +1,21 @@
+/* SegOWL — the Machine Tag filter (tag_filter.js), in the app Inventory and in the report (inlined). */
+.tagsel{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#f0fbff;border:1.5px solid #bfe9f7;border-radius:10px;padding:6px 10px;font-weight:600;color:var(--navy);font-size:12.5px}
+.tagsel.act{border-color:var(--cyan);background:#e3f8ff}
+.tagsel .note{font-weight:400;color:#3d4a5c;font-size:11.5px}
+.tagsel .tx{cursor:pointer;color:var(--slate);font-weight:400}.tagsel .tx:hover{color:var(--red)}
+.tagsel .tfbox{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;border:1px solid #c3cad6;border-radius:6px;padding:3px 6px;background:#fff;min-width:300px;position:relative;font-weight:400;cursor:text}
+.tagsel.act .tfbox{border-color:var(--cyan);box-shadow:0 0 0 2px #d8f6ff}
+.tagsel .toks{display:contents}
+.tagsel .tfbox input{border:0;outline:0;flex:1;min-width:120px;padding:3px 2px;font-size:13px;background:transparent;font-family:inherit}
+.tagsel .selpill{display:inline-flex;gap:4px;align-items:center;background:var(--navy);color:#fff;border-radius:999px;padding:1px 4px 1px 9px;font-size:12px;font-weight:600}
+.tagsel .selpill.auto{background:#2e7d32}.tagsel .selpill .x{color:#cbd5e6;cursor:pointer;padding:0 4px}.tagsel .selpill .x:hover{color:#fff}
+.tagsel .tdd{position:absolute;left:0;top:calc(100% + 3px);z-index:60;width:300px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(11,31,51,.2);max-height:280px;overflow:auto}
+.tagsel .tdd div{padding:5px 10px;display:flex;gap:8px;align-items:center;cursor:pointer;font-size:12.5px}
+.tagsel .tdd div:hover,.tagsel .tdd div.hl{background:#eefbff}
+.tagsel .tdd .c{margin-left:auto;font-size:11px;color:var(--slate)}.tagsel .tdd .zero{opacity:.4}.tagsel .tdd .none{color:var(--slate);cursor:default}
+.tagsel .tp{border-radius:999px;padding:1px 8px;background:#e6edf5;color:#33415c;font-size:12px}
+.tagsel .tp.auto{background:#e8f5e9;color:#2e7d32;border:1px dashed #81c784;font-style:italic}
+/* what is shown while tags filter */
+.tagnote{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#0b3c75;background:#e3f8ff;border:1px solid #9fe8ff;border-radius:8px;padding:5px 10px;margin:8px 0}
+.tagnote a{cursor:pointer;margin-left:auto;color:#0077a3;text-decoration:underline}
+.pill.hit,.ptag.hit{outline:1.5px solid var(--cyan);background:#e3f8ff;color:#0b3c75}

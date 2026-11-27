@@ -39,7 +39,7 @@ order:
 | Menu | What you do there |
 |---|---|
 | **Overview** | Where you stand: the checklist of the audit path. |
-| **Inventory & Zones** | Paste or edit the inventory, assign Machine Tags, take the names from the Scans. |
+| **Inventory & Zones** | Paste or edit the inventory, assign Machine Tags and filter by them, take the names from the Scans. |
 | **Auditor Kit** | Your tooling, carried from Mission to Mission: Scan Profiles, Port Groups, Port Labels, Kits. |
 | **Scans** | Build the nmap command, target by Zone or Tag, download one script per Source, drop the results. |
 | **Automations** | Tag Machines or exclude observations based on Scan results. |

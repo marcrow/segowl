@@ -1,6 +1,6 @@
 # Tag filter in the inventory
 
-Status: ready-for-agent
+Status: done
 Blocked by: –
 Spec: ../spec.md
 Type: task
@@ -16,3 +16,9 @@ Type: task
 
 - Selecting `windows` + `admin` shows only Interfaces of Machines carrying both, derived tags included.
 - Docs: the inventory section of the guide, Overview (`segowl/assets/overview.html`).
+
+## Comments
+
+- Done: `segowl/assets/tag_filter.js` + `tag_filter.css`, one standalone component (no app_common.js) so the report can
+  inline it (ticket 02). A Machine's tags = every Interface's manual tags + the Automations' derived ones, by resolved
+  Machine (machine_names.csv). Checked in Chrome on the lab Mission.
