@@ -40,7 +40,7 @@ The IP the auditor scans from. It is declared before its first Scan, so a Source
 _Avoid_: pivot, origin, source host
 
 **Scan Profile**:
-Named, reusable recipe for a Scan: which ports (Port Groups, explicit ports, top-ports) and which nmap options. Carries no target: targets always come from the inventory, so a Scan Profile holds no client data. Exported as one ready-to-run command per Source, so every Source is scanned the same way.
+Named, reusable recipe for a Scan: which ports (Port Groups, explicit ports, top-ports) and which nmap options. Carries no target: targets always come from the inventory, so a Scan Profile holds no client data. Exported as one ready-to-run command per Source, so every Source is scanned the same way. A Scan Profile states whether it includes UDP: when it does not, the UDP ports its Port Groups bring are left out, so a TCP sweep never silently becomes a UDP Scan.
 _Avoid_: template, preset, scan config
 
 **Port Label**:
@@ -101,6 +101,10 @@ Every port observation of this Source → Interface pair was removed by Automati
 **Automation**:
 A named, persistent condition → action entry stored in `automations.ini`. The condition is a boolean expression over observation fields (port, state, protocol, Zone, Machine, Machine Tag). Two action types: **tag** (compute a derived Machine Tag) and **exclude** (remove matching port observations from the analysis). Tag Automations run first, in order, and are **chained**: each one sees the derived tags of the ones above it. Exclusion Automations run second and see all derived tags. An Automation whose condition references only ports, states, protocols and Machine Tags (no Zone or Machine name) is portable and may live in the Auditor Kit.
 _Avoid_: rule (see Flow Policy), filter
+
+**Saved Query**:
+A named condition, in the same language as an Automation's, that selects port observations and draws them live as a diagram: the Sources, the Interfaces and the flows they observed. Read-only: it changes neither tags nor observations.
+_Avoid_: view (see Source View), filter, report
 
 ### Result
 
