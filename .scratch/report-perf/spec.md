@@ -26,4 +26,4 @@ Non-goals: async regeneration, ETag/304 (saves the transfer, not the parsing).
 
 ## Tickets
 
-01 loops, 02 palette once, 03 panes on demand, 04 parsed-Scan cache (needs-triage, minor).
+01 loops, 02 palette once, 03 panes on demand, 04 parsed-Scan cache (needs-triage, minor), 05 panes from data (needs-triage, idea), 06 tabs built progressively, 07 Diff Coverage once, 08 compressed deferred parts. Ideas (needs-triage): 09 host matrix after first paint, 10 old-browser message, 11 Per target panes in chunks, 12 Diff on first show, 13 big Source diagram.

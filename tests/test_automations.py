@@ -615,7 +615,7 @@ def test_exclusion_stats_in_analysis():
     assert a.exclusion_stats[0].match_count == 1
 
 
-def test_exclusion_section_in_html_report(tmp_path):
+def test_exclusion_section_in_html_report(tmp_path, as_built):
     """The Exclusion Automations section appears in the report with correct data."""
     from segowl.analysis import analyze
     from segowl.render.html import write_html
@@ -639,7 +639,7 @@ def test_exclusion_section_in_html_report(tmp_path):
         Automation("tag-only", "tag", "port = 80", "web"),
     ]
     a = analyze(inv, scans, [], automations=autos, force_pn=True)
-    doc = open(write_html(a, str(tmp_path)), encoding="utf-8").read()
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
     assert "Exclusion Automations" in doc
     assert "noise" in doc
     assert "state = closed" in doc
@@ -647,7 +647,7 @@ def test_exclusion_section_in_html_report(tmp_path):
     assert doc.count("tag-only") == 0
 
 
-def test_exclusion_section_absent_without_exclusions(tmp_path):
+def test_exclusion_section_absent_without_exclusions(tmp_path, as_built):
     from segowl.analysis import analyze
     from segowl.render.html import write_html
 
@@ -662,12 +662,12 @@ def test_exclusion_section_absent_without_exclusions(tmp_path):
         ]
     }
     a = analyze(inv, scans, [])
-    doc = open(write_html(a, str(tmp_path)), encoding="utf-8").read()
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
     assert "Exclusion Automations" not in doc
     assert 'class="btn excl-toggle"' not in doc
 
 
-def test_exclusion_toggle_in_html_report(tmp_path):
+def test_exclusion_toggle_in_html_report(tmp_path, as_built):
     """The toggle button is rendered only when exclusions exist."""
     from segowl.analysis import analyze
     from segowl.render.html import write_html
@@ -684,12 +684,12 @@ def test_exclusion_toggle_in_html_report(tmp_path):
     }
     autos = [Automation("all", "exclude", "port = 80")]
     a = analyze(inv, scans, [], automations=autos, force_pn=True)
-    doc = open(write_html(a, str(tmp_path)), encoding="utf-8").read()
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
     assert 'class="btn excl-toggle"' in doc
     assert "(1)</small>" in doc  # the count badge
 
 
-def test_script_in_automation_name_is_escaped(tmp_path):
+def test_script_in_automation_name_is_escaped(tmp_path, as_built):
     """XSS via automation name: html.escape must be applied."""
     from segowl.analysis import analyze
     from segowl.render.html import write_html
@@ -706,7 +706,7 @@ def test_script_in_automation_name_is_escaped(tmp_path):
     }
     autos = [Automation("<script>alert(1)</script>", "exclude", "port = 80")]
     a = analyze(inv, scans, [], automations=autos, force_pn=True)
-    doc = open(write_html(a, str(tmp_path)), encoding="utf-8").read()
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
     assert "<script>alert(1)</script>" not in doc
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in doc
 
@@ -810,7 +810,7 @@ def test_closed_exclusion_reach_to_excluded():
     assert c.was == REACH
 
 
-def test_xp_marker_in_report(tmp_path):
+def test_xp_marker_in_report(tmp_path, as_built):
     """Excluded ports render with the .xp marker class in the report HTML."""
     from segowl.analysis import analyze
     from segowl.render.html import write_html
@@ -832,11 +832,11 @@ def test_xp_marker_in_report(tmp_path):
     }
     autos = [Automation("drop-80", "exclude", "port = 80 and state = open")]
     a = analyze(inv, scans, [], automations=autos, force_pn=True)
-    doc = open(write_html(a, str(tmp_path)), encoding="utf-8").read()
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
     assert '<span class="xp">80</span>' in doc
 
 
-def test_no_xp_marker_without_automations(tmp_path):
+def test_no_xp_marker_without_automations(tmp_path, as_built):
     """Without automations, no .xp marker appears in the report."""
     from segowl.analysis import analyze
     from segowl.render.html import write_html
@@ -854,11 +854,11 @@ def test_no_xp_marker_without_automations(tmp_path):
         ]
     }
     a = analyze(inv, scans, [])
-    doc = open(write_html(a, str(tmp_path)), encoding="utf-8").read()
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
     assert '<span class="xp">' not in doc
 
 
-def test_masked_finding_in_report(tmp_path):
+def test_masked_finding_in_report(tmp_path, as_built):
     """An excluded Finding appears as a masked row (.xrow) in the report."""
     from segowl.analysis import analyze
     from segowl.policy import load_policy
@@ -881,7 +881,7 @@ def test_masked_finding_in_report(tmp_path):
     a = analyze(inv, scans, [], automations=autos, policy=policy, force_pn=True)
     assert len(a.findings) == 0
     assert len(a.masked_findings) == 1
-    doc = open(write_html(a, str(tmp_path)), encoding="utf-8").read()
+    doc = as_built(open(write_html(a, str(tmp_path)), encoding="utf-8").read())
     assert "no ssh" in doc.split('class="xrow"')[1][:200]
 
 

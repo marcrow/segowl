@@ -3,6 +3,10 @@
 `report/report.html` is one self-contained file: it opens without network, on the client's offline machine
 too. It is regenerated whenever a Mission file changes, by hand or from the app.
 
+It opens on the Global view at once, even with thousands of Machines; the other tabs, each Source and each
+Machine are unpacked when opened. That needs JavaScript and a browser from 2023 on (Chrome / Edge 80+,
+Firefox 113+, Safari 16.4+).
+
 ## Verdicts
 
 The verdict of a Source → Interface pair, from most permissive to most closed:

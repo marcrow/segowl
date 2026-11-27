@@ -57,7 +57,7 @@ def inventory_file(tmp_path):
     return path
 
 
-def test_self_is_excluded_and_report_renders(tmp_path, inventory_file):
+def test_self_is_excluded_and_report_renders(tmp_path, inventory_file, as_built):
     inv = load_inventory(str(inventory_file))
     # scan launched from the secondary interface: the primary interface is Self
     scan = tmp_path / "10.9.0.1.gnmap"
@@ -68,7 +68,7 @@ def test_self_is_excluded_and_report_renders(tmp_path, inventory_file):
     assert set(a.matrix["10.9.0.1"]) == {"10.0.0.2"}
 
     report = write_html(a, str(tmp_path))
-    doc = open(report, encoding="utf-8").read()
+    doc = as_built(open(report, encoding="utf-8").read())
     # Cytoscape bundle inlined without breaking the <script> tag, ignored scan listed
     assert doc.count("<script") == doc.count("</script>") and '<li class="warn">bogus_scan</li>' in doc
     graphs = [

@@ -522,8 +522,14 @@ function crisp(cy) {
     for (const k of ['eleTxrCache', 'lblTxrCache', 'slbTxrCache', 'tlbTxrCache']) d[k].getElement = () => null;  // nodes, then labels
   } catch (e) { /* cached, soft */ }
 }
+// The report's Zone and Machine colours (html.py _palettes), once for every diagram; a diagram may add its own.
+let PAL;
+function withPalettes(D) {
+  if (!PAL) { const p = document.getElementById('palettes'); PAL = p ? JSON.parse(p.textContent) : {zones: {}, machines: {}}; }
+  return {...D, zones: {...PAL.zones, ...D.zones}, machines: D.machines || PAL.machines};
+}
 function initGraph(el) {
-  const g = {el, D: JSON.parse(el.querySelector('script').textContent), arr: {}, pin: null, side: {}, hidden: new Set(), dirty: true, draw: drawGraph};
+  const g = {el, D: withPalettes(JSON.parse(el.querySelector('script').textContent)), arr: {}, pin: null, side: {}, hidden: new Set(), dirty: true, draw: drawGraph};
   GRAPHS.push(g);
   el.graph = g;
   if (g.D.zonegraph) { initZones(el, g); return g; }

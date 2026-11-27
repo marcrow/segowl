@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import html
 import json
 import os
@@ -293,7 +294,7 @@ def _source_table_html(src: str, a: Analysis) -> str:
             + "</tr>"
         )
         if more:
-            detail = _port_detail(src, d, a, labels)
+            detail = _deferred(_port_detail(src, d, a, labels))  # built when the row is unfolded
             rows.append(f'<tr class="more" hidden><td colspan="{7 + len(extras)}">{detail}</td></tr>')
     return (
         '<div class="tablewrap"><table class="fit"><thead><tr><th>target</th><th>zone</th><th>type</th>'
@@ -490,12 +491,11 @@ def _pivot_graph(a: Analysis, machine: str, hits: list, rbs: list[Rebound]) -> d
     return {
         "file": f"pivot-{machine}",
         "center": {"machine": machine, "ifaces": [_node(a, d, multi) for d in ifaces]},
-        "zones": {
-            **pal,
+        "zones": {  # added to the report's palettes (#palettes)
             FROM: ("#f4f7fa", "#6B7C93", "#2b3743"),
             INTO: ("#f4f7fa", "#6B7C93", "#2b3743"),
         },
-        "machines": {},
+        "machines": {},  # no Machine bar on a Pivot Machine diagram
         "nodes": nodes,
         "inward": True,
         "sides": {FROM: "L", INTO: "R"},
@@ -609,7 +609,6 @@ def _zone_graph(a: Analysis) -> dict:
     return {
         "zonegraph": True,
         "file": "zones",
-        "zones": pal,
         "nodes": [{"zone": z, "n": count[z]} for z in sorted(pal)],
         "links": links,
     }
@@ -737,7 +736,7 @@ def _pertarget_tab(a: Analysis) -> str:
         for m, ips in reached.items()
     )
     panes = []
-    for i, (m, ips) in enumerate(reached.items()):
+    for m, ips in reached.items():
         seen = "".join(
             f"<tr><th>{e(inv[s].short)}</th><td>{e(inv[s].zone)}</td><td>{e(d)}</td><td>{e(inv[d].zone)}</td>"
             f"{_flow_row(a, s, d, c, st)}<td>{_tested_html(c)}</td></tr>"
@@ -749,8 +748,9 @@ def _pertarget_tab(a: Analysis) -> str:
         total = set().union(*(p for _, p in parts))
         zones = ", ".join(sorted({inv[x].zone for x in ips}))
         copy_all = _copy_btn(total, "all the Machine’s open ports") if len(ips) > 1 else ""
-        panes.append(
-            f'<div class="tgtpane sec" id="tgt_{hid(ips[0])}" style="display:{"none" if i else "block"}">'
+        key = f"tgt_{hid(ips[0])}"
+        pane = (
+            f'<div class="tgtpane sec" id="{key}">'
             f'<h2>{e(m)} <span class="tag">{len(ips)} Interface(s) · {e(zones)}</span>'
             f'<span class="tag">{len(total)} port(s) open on the Machine</span></h2>'
             + _graph(_target_graph(a, m, ips))
@@ -762,6 +762,7 @@ def _pertarget_tab(a: Analysis) -> str:
             "<th>Interface</th><th>its zone</th><th>verdict</th><th>open ports</th><th>tested ports</th></tr>"
             f"</thead><tbody>{seen}</tbody></table></div></div>"
         )
+        panes.append(_deferred(pane, key))
     allrows = "".join(
         f"<tr><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>"
         f"<td>{e(inv[s].short)}</td><td>{e(inv[s].zone)}</td>"
@@ -802,6 +803,22 @@ def _json(data: object) -> str:
     return json.dumps(data).replace("<", "\\u003c")
 
 
+def _deferred(part: str, key: str = "") -> str:
+    """A part of a tab kept as inert, compressed text (gzip, base64), parsed into the page only when opened
+    (report.js build): with thousands of Machines the report stays small and opens fast."""
+    text = base64.b64encode(gzip.compress(part.encode(), mtime=0)).decode()  # mtime=0: same input, same bytes
+    attr = f' data-pane="{key}"' if key else ""
+    return f'<script type="application/x-gzip-base64"{attr}>{text}</script>'
+
+
+def _deferred_tab(body: str, key: str) -> str:
+    """A tab built after the first one is shown (report.js buildTab). Its own deferred panes come last in it
+    (Per source, Per target): they stay beside it, not compressed a second time inside it."""
+    cut = body.find('<script type="application/x-gzip-base64" data-pane=')
+    cut = len(body) if cut < 0 else cut
+    return _deferred(body[:cut], key) + body[cut:]
+
+
 def _graph(data: dict) -> str:
     """A Cytoscape diagram, drawn by report_graph.js the first time it is shown."""
     return f'<div class="graph"><script type="application/json">{_json(data)}</script></div>'
@@ -835,8 +852,10 @@ def _node(a: Analysis, ip: str, multi: set[str]) -> dict:
     }
 
 
-def _palettes(a: Analysis) -> dict:
-    return {"zones": a.zone_palette, "machines": {m: c[1] for m, c in a.machine_palette.items()}}
+def _palettes(a: Analysis) -> str:
+    """Zone and Machine colours, once for every diagram of the report (report_graph.js PAL)."""
+    pal = {"zones": a.zone_palette, "machines": {m: c[1] for m, c in a.machine_palette.items()}}
+    return f'<script type="application/json" id="palettes">{_json(pal)}</script>'
 
 
 def _source_graph(a: Analysis, s: str) -> dict:
@@ -845,7 +864,6 @@ def _source_graph(a: Analysis, s: str) -> dict:
     return {
         "file": f"per-source-{inv[s].short}".replace(" · ", "-"),
         "center": _node(a, s, multi),
-        **_palettes(a),
         "nodes": [
             {**_node(a, d, multi), **_link(a, s, d)} for d, c in a.matrix[s].items() if c.verdict >= ALIVE
         ],
@@ -866,7 +884,6 @@ def _target_graph(a: Analysis, machine: str, ips: list[str]) -> dict:
     return {
         "file": f"per-target-{machine}",
         "center": {"machine": machine, "ifaces": [_node(a, d, multi) for d in ips]},
-        **_palettes(a),
         "nodes": nodes,
         "inward": True,
     }
@@ -887,9 +904,9 @@ def _persource_tab(a: Analysis) -> str:
         for m, ips in by_m.items()
     )
     panes = []
-    for i, s in enumerate(a.sources):
-        panes.append(
-            f'<div class="srcpane sec" id="src_{hid(s)}" style="display:{"block" if i == 0 else "none"}">'
+    for s in a.sources:
+        pane = (
+            f'<div class="srcpane sec" id="src_{hid(s)}">'
             f"<h2>{html.escape(inv[s].short)} "
             f'<span class="tag">{html.escape(inv[s].zone)} · {html.escape(inv[s].htype)} · '
             f"{html.escape(s)}</span>"
@@ -899,6 +916,7 @@ def _persource_tab(a: Analysis) -> str:
             + '<h3>Target details</h3><p class="hint">Click a row with open ports: what each Scan saw on '
             f"each port, and its Port Label.</p>{_source_table_html(s, a)}</div>"
         )
+        panes.append(_deferred(pane, f"src_{hid(s)}"))
     return (
         f'<label class="pick">Source <select id="srcsel" onchange="showSource(this.value)">{options}</select>'
         "</label>" + "".join(panes)
@@ -1074,13 +1092,18 @@ def _asymmetry_html(a: Analysis) -> str:
     )
 
 
-def _diff_cells(row: Row) -> dict:
+def _diff_cells(row: Row, coverages: dict[str, int]) -> dict:
+    """Each cell's Coverage (t) points into the distinct Coverages of the Diff data, carried once."""
+
+    def coverage(c: Cell) -> int | None:
+        return (
+            coverages.setdefault(json.dumps(c.tested, sort_keys=True), len(coverages))
+            if c.coverage_known
+            else None
+        )
+
     return {
-        d: {
-            "v": VERDICT_NAME[c.verdict],
-            "open": [port_label(p) for p in c.open_ports],
-            "tested": c.tested if c.coverage_known else None,
-        }
+        d: {"v": VERDICT_NAME[c.verdict], "open": [port_label(p) for p in c.open_ports], "t": coverage(c)}
         for d, c in row.items()
         if c.scans
     }
@@ -1088,21 +1111,21 @@ def _diff_cells(row: Row) -> dict:
 
 def _diff_tab(a: Analysis) -> str:
     """Scan Diff, computed in the browser from the embedded observations of every Scan and Source View."""
-    sets, options = [], []
+    sets, options, coverages = [], [], {}
     for src in a.sources:
         h, group = a.inv[src], []
         for label, row in [(f"Source View ({len(a.scans[src])} scans)", a.matrix[src])] + [
             (f"{sc.name} · {sc.started}", a.scan_row(sc)) for sc in a.scans[src]
         ]:
             group.append(f'<option value="{len(sets)}">{html.escape(label)}</option>')
-            sets.append({"label": f"{h.short} — {label}", "cells": _diff_cells(row)})
+            sets.append({"label": f"{h.short} — {label}", "cells": _diff_cells(row, coverages)})
         options.append(
             f'<optgroup label="{html.escape(h.short)} ({html.escape(h.zone)})">{"".join(group)}</optgroup>'
         )
     if len(sets) < 2:
         return _sec("Scan Diff", "<p>Needs at least two Scans.</p>")
     targets = {ip: {"name": h.short, "zone": h.zone} for ip, h in a.inv.items()}
-    data = _json({"sets": sets, "targets": targets})
+    data = _json({"sets": sets, "targets": targets, "tested": [json.loads(k) for k in coverages]})
     select = "".join(options)
     return _sec(
         "Scan Diff",
@@ -1294,7 +1317,8 @@ def write_html(a: Analysis, out_dir: str) -> str:
         for i, (key, title, count, desc, _) in enumerate(tabs)
     )
     panes = "".join(
-        f'<section id="tab-{key}" class="pane{" active" if i == 0 else ""}">{render(a)}</section>'
+        f'<section id="tab-{key}" class="pane{" active" if i == 0 else ""}">'
+        f"{render(a) if i == 0 else _deferred_tab(render(a), f'tab-{key}')}</section>"
         for i, (key, _, _, _, render) in enumerate(tabs)
     )
     doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -1306,7 +1330,7 @@ def write_html(a: Analysis, out_dir: str) -> str:
 <header class="rhead"><div class="brand">{LOGO_SVG}<span>Seg<b>OWL</b></span></div>
 <div><h1>Network segmentation report</h1><div class="meta">{meta}</div></div></header>
 <div class="rtop"><div class="bigtabs">{buttons}</div>{_excl_toggle(a)}{_group_filter(a)}</div>
-<main>{panes}</main>
+<main>{panes}</main>{_palettes(a)}
 <script>{GRAPH_JS}</script>
 <script>{HTML_JS}</script></body></html>"""
     return write_output(out_dir, "report.html", doc)
