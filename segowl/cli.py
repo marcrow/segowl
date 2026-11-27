@@ -98,7 +98,7 @@ def run(args: argparse.Namespace) -> list[str]:
             from segowl.automations import load_automations
 
             try:
-                automations = load_automations(auto_path)
+                automations = load_automations(auto_path, groups)
             except ValueError as e:
                 sys.exit(str(e))
     a = analyze(

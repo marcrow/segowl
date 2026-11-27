@@ -1,6 +1,6 @@
 # Condition language: not, Port Groups, Source, Flow Policy, cross, pivot
 
-Status: ready-for-agent
+Status: done
 Blocked by: –
 Spec: ../spec.md (Language additions)
 Type: task
@@ -27,3 +27,13 @@ One language for Automations and Saved Queries (`segowl/automations.py`).
 - Tests: `not has(…)`, `not (a or b)`, `port = @admin` on tcp/udp/grouped observations, each new field, portability,
   unknown group / value errors; existing Automation tests unchanged.
 - `docs/guide/automations.md`: fields table, operators, Port Groups, `not`; GLOSSARY Automation entry lists the fields.
+
+## Comments
+
+- Done. `parse_condition(text, groups)`: `@group` checked against the Port Groups given (`load_automations` takes the
+  `port_groups.csv` beside the file over the shipped ones; None leaves them unchecked, enough for `fields_used`).
+  `extract_observations(inv, scans, policy)` fills `source_names`, `from`, `cross`, `policy`, `pivot` and keeps the
+  ranges of grouped observations. For Automations, `policy` and `pivot` are computed on the raw observations (before
+  exclusions, as the tag phase runs); Saved Queries (03) evaluate on the observations left after exclusions.
+  Renaming a Mission Port Group rewrites `port = @old` in automations.ini; a Zone / Machine rename rewrites `from` /
+  `source` too. The editor (highlighting, autocomplete) moved to `cond_editor.js`, shared with the Saved Queries page.

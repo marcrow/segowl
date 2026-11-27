@@ -296,3 +296,25 @@ nav{position:relative;align-items:stretch}.dd{position:relative;display:flex}
 .mn-ctx .jres{max-height:190px;overflow:auto;margin-top:4px}
 .mn-ctx .jres .small{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mn-ctx .z{margin-left:auto;display:flex;gap:2px}
 .mpill{cursor:pointer}
+/* condition editor (cond_editor.js): Automations, Saved Queries */
+/* syntax-highlighted condition display (overlaid on the input) */
+.cond-wrap{position:relative;font-family:ui-monospace,monospace;font-size:13px}
+.cond-wrap input{font-family:inherit;font-size:inherit;background:transparent;position:relative;z-index:2;
+  caret-color:var(--ink);color:transparent;width:100%;box-sizing:border-box}
+.cond-hl{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;z-index:1;
+  padding:6px 9px;white-space:pre;overflow:hidden;border:1px solid transparent;border-radius:6px}
+.cond-hl .f{color:#1565c0;font-weight:600}
+.cond-hl .op{color:#8d6e63}
+.cond-hl .v{color:#2e7d32}
+.cond-hl .l{color:#7c4dff;font-weight:600}
+.cond-hl .p{color:#b71c1c;font-weight:700}
+.cond-hl .g{color:#00796b;font-weight:600}
+.cond-hl .err{text-decoration:wavy underline #dc2626}
+/* autocomplete dropdown */
+.cond-dd{position:absolute;left:0;right:0;top:100%;z-index:20;background:#fff;
+  border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.1);
+  max-height:200px;overflow-y:auto;display:none;margin-top:2px}
+.cond-dd.on{display:block}
+.cond-dd div{padding:5px 10px;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:8px}
+.cond-dd div:hover,.cond-dd div.sel{background:var(--mist)}
+.cond-dd .cat{font-size:10px;color:var(--slate);min-width:48px;text-align:right;opacity:.7}

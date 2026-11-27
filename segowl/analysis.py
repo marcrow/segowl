@@ -394,7 +394,7 @@ def analyze(
     if automations:
         from segowl.automations import filter_scans, had_observations, run_automations
 
-        result = run_automations(automations, inv, scans)
+        result = run_automations(automations, inv, scans, port_groups, policy)
         derived_tags = result.derived_tags
         auto_warnings = result.warnings
         excl_stats = result.exclusion_stats

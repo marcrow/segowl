@@ -1035,3 +1035,136 @@ def test_a_zone_rename_rewrites_the_zone_comparisons_only():
         "# keep\n[a]\naction = tag\ncondition = zone = t2\ntag = T1\n",
         1,
     )
+
+
+# ---------------------------------------------------------------- saved-query 02: not, @groups, fields
+
+LAB_INV = """ip;zone;type;name;tags
+10.0.0.1;audit;laptop;kali;
+10.0.1.1;users;pc;pc1;
+10.0.2.1;srv;server;dc;windows
+10.0.3.1;admin;server;dc;windows
+10.0.2.2;srv;server;web;
+"""
+
+
+def _lab(policy_text: str | None = None):
+    from segowl.automations import extract_observations
+    from segowl.policy import load_policy
+    from segowl.ports import parse_port_set
+
+    inv = load_inventory("inventory.csv", LAB_INV)
+    groups = {"admin": parse_port_set("22,3389,udp:161"), "web": parse_port_set("80")}
+
+    def scan(src, hosts):
+        return [Scan(path=f"{src}.xml", source=src, hosts=hosts)]
+
+    scans = {
+        "10.0.0.1": scan(
+            "10.0.0.1",
+            {
+                "10.0.2.1": HostRecord(
+                    state="up",
+                    ports=[(22, "tcp", "open"), (3389, "tcp", "open"), (161, "udp", "open")],
+                    rest=[("tcp", [(1000, 2000)], "closed")],
+                ),
+                "10.0.2.2": HostRecord(state="up", ports=[(80, "tcp", "open"), (22, "tcp", "closed")]),
+            },
+        ),
+        "10.0.1.1": scan(
+            "10.0.1.1",
+            {
+                "10.0.2.2": HostRecord(state="up", ports=[(80, "tcp", "open")]),
+                "10.0.3.1": HostRecord(state="up", rest=[("tcp", [(1, 100)], "filtered")]),
+            },
+        ),
+    }
+    policy = load_policy("flow_policy.csv", inv, groups, policy_text) if policy_text else None
+    return extract_observations(inv, scans, policy), groups
+
+
+def _hits(cond: str, policy_text: str | None = None) -> list[str]:
+    obs, groups = _lab(policy_text)
+    pred, _ = parse_condition(cond, groups)
+    pred.bind(obs)
+    return sorted(
+        f"{o['source_names'] & {'kali', 'pc1'} and min(o['source_names'] & {'kali', 'pc1'})}>{o['machine']}:"
+        + (
+            f"{o['ranges'][0][0]}-{o['ranges'][0][1]}"
+            if o.get("_grouped")
+            else f"{o['protocol']}/{o['port']}"
+        )
+        for o in obs
+        if pred(o)
+    )
+
+
+def test_not_negates_a_comparison_a_has_or_a_group():
+    assert _hits("not has(port = 22 and state = open) and state = open") == [
+        "kali>web:tcp/80",
+        "pc1>web:tcp/80",
+    ]
+    assert _hits("not (port = 80 or port = 22) and machine = web") == []
+    assert _hits("not port = 80 and machine = web") == ["kali>web:tcp/22"]
+
+
+def test_port_groups_match_tcp_udp_and_grouped_observations():
+    assert _hits("port = @admin") == [
+        "kali>dc:tcp/22",
+        "kali>dc:tcp/3389",
+        "kali>dc:udp/161",  # udp:161 matches protocol udp only
+        "kali>web:tcp/22",
+        "pc1>dc:1-100",  # a grouped range meeting the group
+    ]
+    assert _hits("port = @web and protocol = udp") == []
+    # != : a listed port outside the group, never a grouped observation (as port != 22)
+    assert _hits("port != @admin") == ["kali>web:tcp/80", "pc1>web:tcp/80"]
+
+
+def test_source_from_and_cross():
+    assert _hits("source = pc1") == _hits("source = 10.0.1.1") == ["pc1>dc:1-100", "pc1>web:tcp/80"]
+    assert _hits("from = audit and machine = web") == ["kali>web:tcp/22", "kali>web:tcp/80"]
+    assert _hits("cross = false") == []  # no Source scanned its own Zone
+    assert len(_hits("cross = true")) == len(_hits("cross != false")) == 8
+
+
+def test_policy_is_the_flow_policy_verdict_of_open_observations():
+    pol = "src;dst;ports;action;comment\nusers;srv;@web;allow;\naudit;dc;@admin;deny;\n"
+    assert _hits("policy = deny", pol) == ["kali>dc:tcp/22", "kali>dc:tcp/3389", "kali>dc:udp/161"]
+    assert _hits("policy = allow", pol) == ["pc1>web:tcp/80"]
+    assert _hits("policy = undeclared", pol) == ["kali>web:tcp/80"]  # closed / grouped: no verdict
+    # without a Flow Policy, every OPEN flow is undeclared (no rule covers it)
+    assert len(_hits("policy = undeclared")) == len(_hits("state = open")) == 5
+
+
+def test_pivot_is_true_on_open_observations_of_a_machine_spanning_zones():
+    assert _hits("pivot = true") == [
+        "kali>dc:tcp/22",
+        "kali>dc:tcp/3389",
+        "kali>dc:udp/161",
+    ]  # not the filtered range
+
+
+def test_portability_and_errors_of_the_new_words():
+    _, groups = _lab()
+    assert is_portable(
+        parse_condition("port = @admin and cross = true and policy = deny and pivot = true")[1]
+    )
+    assert not is_portable(parse_condition("source = kali")[1]) and not is_portable(
+        parse_condition("from = a")[1]
+    )
+    with pytest.raises(ParseError, match="unknown Port Group '@nope' .known: @admin, @web"):
+        parse_condition("port = @nope", groups)
+    with pytest.raises(ParseError, match="policy must be one of allow, deny, undeclared, got 'maybe'"):
+        parse_condition("policy = maybe")
+    with pytest.raises(ParseError, match="cross must be true or false, got 'yes'"):
+        parse_condition("cross = yes")
+
+
+def test_automations_may_name_the_port_groups_beside_them(tmp_path):
+    (tmp_path / "port_groups.csv").write_text("group;ports\nmine;8443\n")
+    (tmp_path / "automations.ini").write_text("[a]\naction = tag\ncondition = port = @mine\ntag = x\n")
+    assert load_automations(tmp_path / "automations.ini")[0].condition == "port = @mine"
+    (tmp_path / "port_groups.csv").unlink()
+    with pytest.raises(ValueError, match="unknown Port Group '@mine'"):
+        load_automations(tmp_path / "automations.ini")

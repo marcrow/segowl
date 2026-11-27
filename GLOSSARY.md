@@ -52,7 +52,7 @@ Free-form label on a Machine, assigned by the auditor in the inventory (e.g. win
 _Avoid_: label (overloaded with Port Label), category
 
 **Auditor Kit**:
-Named set of Port Groups, Scan Profiles, Port Labels and portable Automations that an auditor carries from Mission to Mission. Never contains client data (no inventory, no Flow Policy, no Scan, no IP). An Automation is portable when its condition references only ports, states, protocols and Machine Tags, never Zones or Machine names.
+Named set of Port Groups, Scan Profiles, Port Labels and portable Automations that an auditor carries from Mission to Mission. Never contains client data (no inventory, no Flow Policy, no Scan, no IP). An Automation (or a Saved Query) is portable when its condition never names a Zone, a Machine or a Source.
 _Avoid_: library, settings, config
 
 **Scan**:
@@ -99,7 +99,7 @@ Every port observation of this Source → Interface pair was removed by Automati
 ### Automation
 
 **Automation**:
-A named, persistent condition → action entry stored in `automations.ini`. The condition is a boolean expression over observation fields (port, state, protocol, Zone, Machine, Machine Tag). Two action types: **tag** (compute a derived Machine Tag) and **exclude** (remove matching port observations from the analysis). Tag Automations run first, in order, and are **chained**: each one sees the derived tags of the ones above it. Exclusion Automations run second and see all derived tags. An Automation whose condition references only ports, states, protocols and Machine Tags (no Zone or Machine name) is portable and may live in the Auditor Kit.
+A named, persistent condition → action entry stored in `automations.ini`. The condition is a boolean expression over observation fields: `port` (or a Port Group, `port = @admin`), `state`, `protocol`, `zone` (the Interface's Zone), `machine`, `tag` (Machine Tag), `source` (the Source, name or IP), `from` (the Source's Zone), `policy` (the Flow Policy verdict of an OPEN observation: allow, deny, undeclared), `cross` (Interface and Source in different Zones) and `pivot` (OPEN on a Pivot Machine); combined with `and`, `or`, `not`, parentheses and `has(…)`. Two action types: **tag** (compute a derived Machine Tag) and **exclude** (remove matching port observations from the analysis). Tag Automations run first, in order, and are **chained**: each one sees the derived tags of the ones above it. Exclusion Automations run second and see all derived tags. An Automation whose condition names no Zone, Machine or Source (`zone`, `machine`, `source`, `from`) is portable and may live in the Auditor Kit.
 _Avoid_: rule (see Flow Policy), filter
 
 **Saved Query**:
