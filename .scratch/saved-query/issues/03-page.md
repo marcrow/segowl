@@ -1,6 +1,6 @@
 # Saved Queries: file, engine and page
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 Spec: ../spec.md (UI)
 Type: task
@@ -25,3 +25,14 @@ Follows the validated prototype, variant A (branch `prototype/saved-query`) and 
 - A saved query reloads after restarting the app; hand edits to `saved_queries.ini` show on reload.
 - Running a query changes no file.
 - Overview (`segowl/assets/overview.html`) mentions the tab.
+
+## Comments
+
+- Done. `segowl/saved_queries.py` (file + `run`), `Mission.queries / save_query / run_query` (observations after the
+  exclusion Automations, cached per Mission state with the Automations' context), page `queries.html` +
+  `app_queries.js`. The diagram is `report_graph.js`'s Machine-centre shape with the Sources as the centre frame
+  (`D.sources`: "Zones facing" puts every Zone on their right; the report's options and right-click arrangements
+  apply); the matched Machines' other Interfaces are `ghost` nodes. Diagram CSS moved to `graph.css` (report + page);
+  `report_graph.js`'s `status()` renamed `flowStatus()` (it collided with app_common.js).
+  `saved_queries.ini` is not a report input (`mission_state` skips it). Zone / Machine / Port Group renames rewrite it.
+  Not done (not in the spec): deleting a query from the page (edit the file).

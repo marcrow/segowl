@@ -33,6 +33,7 @@ from pathlib import Path
 from segowl import cli, kits
 from segowl import machine_names as mn
 from segowl import mission_files as mf
+from segowl import saved_queries as sq
 from segowl import scan_profiles as sp
 from segowl.automations import (
     MACHINE_FIELDS,
@@ -144,6 +145,7 @@ def mission_state(mission: Path) -> tuple:
     for root, dirs, files in os.walk(mission):
         if Path(root) == mission:
             dirs[:] = [d for d in dirs if d != "report"]
+            files = [f for f in files if f != sq.FILE]  # Saved Queries are not a report input
         for f in files:
             st = os.stat(os.path.join(root, f))
             entries.append((root, f, st.st_mtime_ns, st.st_size))
@@ -234,6 +236,7 @@ class Mission:
             pol, n_pol = mf.rename_in_policy(self.text("flow_policy.csv"), old, new)
             fields = ZONE_FIELDS if zone else MACHINE_FIELDS
             auto, n_auto = rename_in_ini(self.text("automations.ini"), fields, old, new)
+            queries, n_q = rename_in_ini(self.text(sq.FILE), fields, old, new)
             tgt, n_tgt = mf.rename_token(self.text("scan_targeting.csv"), 1, old, new) if zone else ("", 0)
             # every new text computed: now write
             write_file(self.file("inventory.csv"), inv)
@@ -243,11 +246,14 @@ class Mission:
                 write_file(self.file("zones.csv"), mf.rename_in_zones(self.text("zones.csv"), old, new))
             if n_auto:
                 write_file(self.file("automations.ini"), auto)
+            if n_q:
+                write_file(self.file(sq.FILE), queries)
             if n_tgt:
                 write_file(self.file("scan_targeting.csv"), tgt)
-            also = [f"{n_auto} Automation condition(s)"] * bool(n_auto) + [
-                f"{n_tgt} Scan targeting(s)"
-            ] * bool(n_tgt)
+            also = [f"{n_auto} Automation condition(s)"] * bool(n_auto) + [f"{n_q} Saved Query(ies)"] * bool(
+                n_q
+            )
+            also += [f"{n_tgt} Scan targeting(s)"] * bool(n_tgt)
             msg = f"Renamed {old} → {new}: {n_inv} Interface(s), {n_pol} Flow Policy field(s)"
             return {"fp": self.fps(), "message": ", ".join([msg, *also]) + " rewritten"}
 
@@ -385,6 +391,7 @@ class Mission:
             pol, n_pol = mf.rename_group(self.text("flow_policy.csv"), 2, old, new)
             prof, n_prof = mf.rename_group(self.text("scan_profiles.csv"), 1, old, new)
             auto, n_auto = rename_in_ini(self.text("automations.ini"), ("port",), f"@{old}", f"@{new}")
+            queries, n_q = rename_in_ini(self.text(sq.FILE), ("port",), f"@{old}", f"@{new}")
             write_file(self.file("port_groups.csv"), groups)
             if n_pol:
                 write_file(self.file("flow_policy.csv"), pol)
@@ -392,6 +399,8 @@ class Mission:
                 write_file(self.file("scan_profiles.csv"), prof)
             if n_auto:
                 write_file(self.file("automations.ini"), auto)
+            if n_q:
+                write_file(self.file(sq.FILE), queries)
         msg = (
             f"Renamed @{old} → @{new}: {n_pol} Flow Policy rule(s), {n_prof} Scan Profile(s) and "
             f"{n_auto} Automation condition(s) rewritten"
@@ -835,6 +844,72 @@ class Mission:
                 o["tag"] = list(set(o["tag"]) | m_tags)
         return obs
 
+    # ---- Saved Queries (saved_queries.py): read-only on the Mission
+    def queries(self) -> dict:
+        groups, out = self.groups_now(), {"fp": fingerprint(self.file(sq.FILE))}
+        for key, path in (("kit", sq.SHIPPED), ("mission", self.file(sq.FILE))):
+            try:
+                qs = sq.load(path, groups)
+            except ValueError as e:
+                out["error"], qs = str(e), []
+            out[key] = [
+                {"name": q.name, "condition": q.condition, "portable": sq.portable(q.condition)} for q in qs
+            ]
+        mine = {q["name"] for q in out["mission"]}
+        out["kit"] = [q for q in out["kit"] if q["name"] not in mine]  # a Mission query replaces the kit's
+        return out
+
+    def save_query(self, d: dict) -> dict:
+        """Save as (a new name) or update (an existing Mission query) the query {name, condition}."""
+        name, cond = str(d.get("name", "")).strip(), str(d.get("condition", "")).strip()
+        if not name or any(c in name for c in "[]\n"):
+            raise ValueError("A name, without [ ] or line break")
+        try:
+            parse_condition(cond, self.groups_now())
+        except ParseError as e:
+            raise ValueError(str(e)) from None
+        path = self.file(sq.FILE)
+        with LOCK:
+            check_fingerprints({path: d.get("fp", "")})
+            qs = sq.load(path)
+            hit = next((q for q in qs if q.name == name), None)
+            if d.get("update"):
+                if not hit:
+                    raise ValueError(f"No Saved Query {name} in this Mission")
+                hit.condition = cond
+            elif hit:
+                raise ValueError(f"A Saved Query is already named {name}: pick another name")
+            else:
+                qs.append(sq.SavedQuery(name, cond))
+            sq.save(path, qs)
+        return self.queries()
+
+    def run_query(self, d: dict) -> dict:
+        """The matches of a condition on the observations left after the exclusion Automations (as the report
+        sees them), with the Interfaces and colours the page draws them with."""
+        from segowl.automations import filter_scans
+        from segowl.render.common import machine_palette, zone_palette
+
+        ctx = self._context()
+        if ctx is None:
+            return {"error": "The inventory does not load: fix it first"}
+        if "sq_obs" not in ctx:
+            ctx["sq_obs"] = self.observations(ctx, filter_scans(ctx["scans"], ctx["result"]))
+        try:
+            cond, derived = str(d.get("condition", "")), ctx["result"].derived_tags
+            out = sq.run(ctx["inv"], ctx["sq_obs"], cond, ctx["groups"], derived)
+        except ParseError as e:
+            return {"error": str(e)}
+        inv = ctx["inv"]
+        out["palettes"] = {
+            "zones": zone_palette(inv),
+            "machines": {m: c[1] for m, c in machine_palette(inv).items()},
+        }
+        out["sources"] = [
+            {"ip": ip, "name": inv[ip].name or ip, "zone": inv[ip].zone} for ip in sorted(ctx["scans"])
+        ]
+        return out
+
     def automation_context(self) -> dict:
         """Autocomplete data for the Automations editor."""
         rows = self.rows()
@@ -1237,6 +1312,7 @@ NAV = [  # audit order; "" is the Overview, at /
     ("scans", "Scans"),
     ("automations", "Automations"),
     ("policy", "Flow Policy"),
+    ("queries", "Saved Queries"),
     ("report", "Report"),
 ]
 KIT_TABS = [  # the Auditor Kit tab's screens, under /kit/
@@ -1459,6 +1535,8 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                 "/kit/labels": lambda: self._kit("labels", asset("labels.html"), tabulator),
                 "/kit/kits": lambda: self._kit("kits", asset("kits.html")),
                 "/automations": lambda: self._page("Automations", asset("automations.html"), "automations"),
+                "/queries": lambda: self._page("Saved Queries", asset("queries.html"), "queries"),
+                "/api/queries": lambda: self._json(mission.queries()),
                 "/scans": lambda: self._page("Scans", asset("scans.html"), "scans"),
                 "/api/automations": lambda: self._json(mission.automations()),
                 "/api/automations/context": lambda: self._json(mission.automation_context()),
@@ -1571,6 +1649,10 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                     return self._json(mission.preview(json.loads(body)))
                 if url.path == "/api/automations":
                     return self._json(mission.save_automations(json.loads(body)))
+                if url.path == "/api/queries":
+                    return self._json(mission.save_query(json.loads(body)))
+                if url.path == "/api/queries/run":
+                    return self._json(mission.run_query(json.loads(body)))
                 if url.path == "/api/automations/test":
                     return self._json(mission.test_automation(json.loads(body)))
                 if url.path == "/api/automations/reapply":

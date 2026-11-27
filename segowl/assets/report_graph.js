@@ -44,6 +44,7 @@ function viewNodes(D) {
   const set = groupSet(), out = [];
   for (const t of D.nodes) {
     if (D.narrow && !keepM(t.machine)) continue;  // the Machine Tag filter keeps the tagged targets (report.js)
+    if (t.ghost) { out.push({...t, links: [], ports: [], cross: false, verdict: ''}); continue; }  // drawn, nothing reaches it
     let links = t.links || [{to: 'S', verdict: t.verdict, ports: t.ports, cross: t.cross}];
     if (set) links = links.flatMap(l => { if (l.keep) return [l]; const ports = l.verdict === 'OPEN' ? l.ports.filter(p => inRanges(p.l, set)) : [];
       return ports.length ? [{...l, ports}] : []; });
@@ -56,9 +57,9 @@ function viewNodes(D) {
   return out;
 }
 // Flow Policy status of a node or link: its worst port; without a Flow Policy every cross-zone OPEN flow is undeclared.
-const status = t => t.ports.reduce((w, p) => (RANK[p.st] || 0) > (RANK[w] || 0) ? p.st : w, null)
+const flowStatus = t => t.ports.reduce((w, p) => (RANK[p.st] || 0) > (RANK[w] || 0) ? p.st : w, null)
   || (t.cross && t.verdict === 'OPEN' ? 'undeclared' : null);
-const edgeCol = t => t.col || (t.verdict !== 'OPEN' ? REACH_COL : COL[status(t)] || GREY);
+const edgeCol = t => t.col || (t.verdict !== 'OPEN' ? REACH_COL : COL[flowStatus(t)] || GREY);
 const portsIn = () => O.edges === 'zone' || O.ports === 'nodes';
 
 // Port tokens wrapped to maxW: admin bold, denied red. Returns lines of [{t, x, b, c}] and the widest line.
@@ -79,7 +80,7 @@ const portText = (lines, x0, y0, size, lh) => lines.map((l, i) => l.map(k =>
 
 // An Interface drawn as an SVG image (a Cytoscape label is plain text: no bold or red inside one label).
 function card(t, mcol) {
-  const P = 7, B = mcol ? 4 : 0, ic = status(t), name = t.name || t.ip, sub = t.sub ?? (t.name ? t.ip : '');
+  const P = 7, B = mcol ? 4 : 0, ic = flowStatus(t), name = t.name || t.ip, sub = t.sub ?? (t.name ? t.ip : '');
   const w1 = (ic ? 17 : 0) + tw(name, 12.5, 600);
   const pp = portsIn() && t.ports.length ? wrapPorts(t, 11.5, 170) : {lines: [], wmax: 0};
   const word = t.note || {REACHABLE: 'reachable', ALIVE: 'alive'}[t.verdict] || '';
@@ -97,7 +98,7 @@ function card(t, mcol) {
 // A card listing who reaches one Interface (Pivot Machines, "Reached from"): per Source Zone its Flow Policy
 // icon, its name in the Zone's tone, and the ports it reaches (admin bold, denied red).
 function rowsCard(t) {
-  const P = 7, X = P + 17, rows = t.links.map(l => ({l, st: status(l), pp: wrapPorts(l, 11.5, 150)}));
+  const P = 7, X = P + 17, rows = t.links.map(l => ({l, st: flowStatus(l), pp: wrapPorts(l, 11.5, 150)}));
   const NW = Math.max(...rows.map(r => tw(r.l.from, 12, 700))) + 8;  // the ports line up in a column
   const W = Math.ceil(X + NW + Math.max(0, ...rows.map(r => r.pp.wmax))) + P;
   let y = P, s = '';
@@ -153,9 +154,9 @@ function elements(g) {
     els.push({data: {id: 'z:' + z, name: z, label: `${z} · ${rows.filter(t => t.zone === z).length}`, fill: f, stroke: s, text: c}, classes: 'zone'}); }
   for (const t of rows) {
     const m = O.mcol && t.multi ? D.machines[t.machine] : null, c = t.rows ? rowsCard(t) : card(t, t.bar || m), col = edgeCol(t);
-    els.push({data: {id: t.ip, parent: 'z:' + t.zone, t, ...c, bc: m || '#c3cfdc'}, classes: 'tgt'});
+    els.push({data: {id: t.ip, parent: 'z:' + t.zone, t, ...c, bc: m || '#c3cfdc'}, classes: t.ghost ? 'tgt ghost' : 'tgt'});
     if (O.edges === 'zone') continue;
-    for (const l of oneEach(t.links)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: linkEnd(l.to), target: t.ip, col: edgeCol(l), z: RANK[status(l)] || 0, label: l.label || ''},
+    for (const l of oneEach(t.links)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: linkEnd(l.to), target: t.ip, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, label: l.label || ''},
       classes: (l.verdict === 'OPEN' && !l.dash ? 'flow' : 'flow dash') + ((l.inward ?? D.inward) ? ' in' : '') + (l.kind ? ' k-' + l.kind : '') + (l.label ? ' lab' : '')});
     if (tags && t.ports.length && !t.rows) {  // a rows card keeps its ports (they differ per Source Zone)
       const lr = tag(t, 100), tb = tag(t, Math.max(c.w - 10, 110));  // beside the node / over or under it
@@ -163,7 +164,7 @@ function elements(g) {
   }
   // One edge per Zone (per Zone and Interface around a Machine): its worst Flow Policy status; the nodes carry the detail.
   if (O.edges === 'zone') for (const z of zones) for (const l of oneEach(rows.filter(t => t.zone === z).flatMap(t => t.links))) {
-    const st = status(l), open = l.verdict === 'OPEN';
+    const st = flowStatus(l), open = l.verdict === 'OPEN';
     els.push({data: {id: `ez:${z}>${l.to}`, zone: z, source: linkEnd(l.to), target: 'z:' + z, col: l.col || (!open ? REACH_COL : COL[st] || GREY), z: RANK[st] || 0},
       classes: (open && !l.dash ? 'flow zedge' : 'flow zedge dash') + ((l.inward ?? D.inward) ? ' in' : '')});
   }
@@ -202,6 +203,7 @@ const STYLE = [
   {selector: 'edge.tie', style: {'curve-style': 'straight', width: 1.2, 'line-color': GREY, 'line-style': 'dotted'}},
   {selector: 'node.sib', style: {'underlay-color': '#00C8FF', 'underlay-padding': 5, 'underlay-opacity': 0.35, 'underlay-shape': 'round-rectangle'}},
   {selector: 'edge.hl', style: {width: 2.6, 'z-index': 30}},
+  {selector: 'node.ghost', style: {opacity: 0.5}},
   {selector: '.off', style: {display: 'none'}},
 ];
 
@@ -316,7 +318,7 @@ function ring(g) {
   if (best) bs.forEach((b, i) => { const p = best.c[i]; b.place(pos, p.x - b.FW / 2, p.y - b.FH / 2); });
   return {pos, side: {}};
 }
-const LAYOUT = {sides: g => around(g, 'RLTB'), lr: g => around(g, 'RL'), tb: g => around(g, 'TB'), ring};
+const LAYOUT = {sides: g => around(g, 'RLTB'), lr: g => around(g, 'RL'), tb: g => around(g, 'TB'), r: g => around(g, 'R'), ring};
 
 // Edge geometry once the positions are known: leave / enter by the facing sides, at right angles. Beside the
 // Source the turn is near it (one trunk); above / below it, just outside the target frame. Ring: straight.
@@ -396,13 +398,14 @@ function stackCentre(g) {
 // The layout a diagram really uses: a Machine centre has its Zones on both sides of its column (or above and
 // below its row); a diagram that pins its Zones (Pivot Machines) ignores the ring.
 function layoutOf(g) {
-  if (!g.D.center.ifaces) return O.lay;
+  if (!g.D.center.ifaces || g.D.sources) return g.D.sources && g.marr === 'row' ? 'tb' : O.lay;
   if (g.marr === 'row') return 'tb';
   return O.lay === 'ring' && !g.D.sides ? 'ring' : 'lr';
 }
 function runLayout(g) {
   const inner = stackCentre(g), lay = layoutOf(g);
-  const {pos, side} = (LAYOUT[lay] || LAYOUT.sides)(g);
+  // Several Sources in the centre (Saved Queries): "facing" puts every Zone on their right
+  const {pos, side} = (g.D.sources && lay === 'sides' ? LAYOUT.r : LAYOUT[lay] || LAYOUT.sides)(g);
   Object.assign(pos, inner);
   if (g.D.center.ifaces) delete pos.S;  // a frame's position follows its Interfaces
   g.side = Object.fromEntries(Object.entries(side).map(([id, d]) => [id.slice(2), d]));
@@ -436,7 +439,7 @@ function controls(g) {
   const n = GRAPHS.indexOf(g), radio = (k, v, label) => `<label><input type="radio" name="${k}${n}" data-k="${k}" value="${v}"${O[k] === v ? ' checked' : ''}>${label}</label>`;
   const box = (k, label) => `<label><input type="checkbox" data-k="${k}"${O[k] ? ' checked' : ''}>${label}</label>`;
   // Only the layouts that change this diagram: a Machine centre has no "facing" layout, Pivot Machines pin theirs.
-  const lays = g.D.sides ? {} : g.D.center.ifaces ? {lr: LAYOUTS.lr, ring: LAYOUTS.ring} : LAYOUTS;
+  const lays = g.D.sides ? {} : g.D.center.ifaces && !g.D.sources ? {lr: LAYOUTS.lr, ring: LAYOUTS.ring} : LAYOUTS;
   const pick = Object.keys(lays).length ? `<span class="pick">Layout ${tiles('lay', lays, LAY_ICON, layoutOf(g))}</span>` : '';
   g.el.insertAdjacentHTML('afterbegin',
     `<div class="gbar"><div class="gzones"></div><span class="gact">${pick}`
@@ -498,7 +501,7 @@ function rightClick(g, ev) {
 }
 
 function showTip(g, t, ev) {
-  const tip = g.el.querySelector('.gtip'), st = status(t);
+  const tip = g.el.querySelector('.gtip'), st = flowStatus(t);
   if (t.tip) { tip.innerHTML = t.tip; } else {
   const pol = st ? `<i class="pg pg-${st}">${ICON[st][0]}</i>${WORD[st]}` : '<span class="k">no Flow Policy status</span>';
   const ports = t.ports.map(p => `<span style="${p.admin ? 'font-weight:700;' : ''}${p.st === 'deny' ? 'color:#dc2626' : ''}">${gesc(p.l)}</span>`).join(', ');
@@ -577,7 +580,7 @@ function zoneElements(g) {
   for (const l of links) {
     const id = `e:${l.from}>${l.to}`, open = l.verdict === 'OPEN';
     const fade = T && !(T.zt[l.from + '\t' + l.to] || []).some(keepI);
-    els.push({data: {id, source: 'z:' + l.from, target: 'z:' + l.to, col: edgeCol(l), z: RANK[status(l)] || 0, l,
+    els.push({data: {id, source: 'z:' + l.from, target: 'z:' + l.to, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, l,
       label: open ? '' : l.word}, classes: 'flow zflow' + (open ? '' : ' dash') + (l.from === l.to ? ' loop' : '') + (fade ? ' faded' : '')});
     if (open) els.push({data: {id: 'p:' + id, of: id, col: edgeCol(l), ...tag(l, 170)}, classes: 'tag' + (fade ? ' faded' : '')});
   }
@@ -617,7 +620,7 @@ function placeZoneTags(g) {
     k.position({x: m.x + (t.x - s.x) / L * d, y: m.y + (t.y - s.y) / L * d}); });
 }
 function zoneTip(g, l, ev) {
-  const tip = g.el.querySelector('.gtip'), st = status(l), D = g.D;
+  const tip = g.el.querySelector('.gtip'), st = flowStatus(l), D = g.D;
   const ports = l.ports.map(p => `<span style="${p.admin ? 'font-weight:700;' : ''}${p.st === 'deny' ? 'color:#dc2626' : ''}">${gesc(p.l)}</span>`).join(', ');
   tip.innerHTML = `<h4>${gesc(l.from)} → ${gesc(l.to)}</h4><div><span class="k">verdict</span> <b>${l.verdict}</b> · ${gesc(l.pairs)} Interface pairs</div>`
     + (ports ? `<div><span class="k">open ports</span> ${ports}</div>` : '')

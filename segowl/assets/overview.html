@@ -34,6 +34,8 @@
       <div class="tip">Check the preview before saving: a <code>-ilo</code> suffix joins a host and its BMC; a wrong join is one click on <b>Separate</b>.</div></li>
     <li><b>Define the Flow Policy <span class="opt-tag">optional</span></b><div class="d">Allow or deny, Zone by Zone, starting from the flows you observed. Only an explicit deny makes a Finding; the rest stays undeclared, listed apart. <a href="/policy">Flow Policy</a></div>
       <div class="tip">No usable client matrix? Write the policy a sane segmentation would have, then adjust it Finding by Finding.</div></li>
+    <li><b>Ask the Mission <span class="opt-tag">optional</span></b><div class="d">Type a condition (<code>port = @admin and state = open and cross = true</code>): the diagram of its Sources, Interfaces and flows follows as you type. Check a hypothesis before writing an Automation, find a Finding's Machines, prepare a report figure; save the useful queries. <a href="/queries">Saved Queries</a></div>
+      <div class="tip">Always add <code>state = open</code> (or another state): under <code>-Pn</code> a condition without one matches every tested Interface.</div></li>
     <li><b>Matrices &amp; diagrams</b><div class="d">Zone and Source views, Findings, retests compared. Select a client or a target set and drop them into your pentest or audit report, or hand over the offline HTML report. <a href="/report">Report</a></div>
       <div class="tip">Filter by Port Group to spot the flows that should not exist. After a fix, scan again: the Diff tab shows what changed, cell by cell.</div></li>
   </ol>

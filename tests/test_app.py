@@ -764,3 +764,45 @@ def test_a_machine_named_by_its_ip_is_renamed_everywhere(mission):
     mission.rename("machine", "172.31.250.30", "ghost", mission.inventory()["fp"])
     assert "172.31.250.30;data;vm;ghost" in mission.text("inventory.csv")
     assert "dmz;ghost;*;deny" in mission.text("flow_policy.csv")
+
+
+# ---------------------------------------------------------------- saved-query 03: file, engine and page
+
+
+def test_a_saved_query_survives_a_restart_and_hand_edits_show(mission):
+    q = mission.queries()
+    assert q["mission"] == []
+    q = mission.save_query({"name": "open", "condition": "state = open", "fp": q["fp"]})
+    with pytest.raises(ValueError, match="already named open"):
+        mission.save_query({"name": "open", "condition": "port = 22", "fp": q["fp"]})
+    q = mission.save_query(
+        {"name": "open", "condition": "state = open and zone = dmz", "update": True, "fp": q["fp"]}
+    )
+    with pytest.raises(Conflict):  # stale fingerprint
+        mission.save_query({"name": "x", "condition": "port = 22", "fp": ""})
+    again = Mission(mission.path).queries()  # the app restarted
+    assert again["mission"] == [
+        {"name": "open", "condition": "state = open and zone = dmz", "portable": False}
+    ]
+    with open(mission.path / "saved_queries.ini", "a") as f:
+        f.write("\n[ssh]\ncondition = port = 22\n")
+    assert [q["name"] for q in mission.queries()["mission"]] == ["open", "ssh"]
+
+
+def test_running_a_query_changes_no_file_and_draws_its_interfaces(mission):
+    before = {p: p.read_bytes() for p in mission.path.rglob("*") if p.is_file()}
+    r = mission.run_query({"condition": "state = open and zone = dmz"})
+    assert r["rows"] and all(row[3] == "open" and r["hosts"][row[1]]["zone"] == "dmz" for row in r["rows"])
+    assert {row[0] for row in r["rows"]} <= {s["ip"] for s in r["sources"]} and r["palettes"]["zones"]["dmz"]
+    assert mission.run_query({"condition": "zone = dmz and nope = 1"}) == {"error": "unknown field 'nope'"}
+    assert {p: p.read_bytes() for p in mission.path.rglob("*") if p.is_file()} == before
+
+
+def test_saving_a_query_does_not_regenerate_the_report_and_renames_follow(mission):
+    from segowl.app import mission_state
+
+    state = mission_state(mission.path)
+    mission.save_query({"name": "data", "condition": "from = audit and zone = data", "fp": ""})
+    assert mission_state(mission.path) == state  # not a report input
+    mission.rename("zone", "data", "data2", mission.inventory()["fp"])
+    assert "condition = from = audit and zone = data2\n" in mission.text("saved_queries.ini")

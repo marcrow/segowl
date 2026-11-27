@@ -39,7 +39,7 @@ ASSETS = Path(__file__).resolve().parent.parent / "assets"
 # the report takes the app's palette (app.css :root) so both stay one look
 APP_ROOT = re.search(r":root\{[^}]*\}", (ASSETS / "app.css").read_text(encoding="utf-8")).group()
 HTML_CSS = APP_ROOT + "".join(
-    (ASSETS / f).read_text(encoding="utf-8") for f in ("report.css", "tag_filter.css")
+    (ASSETS / f).read_text(encoding="utf-8") for f in ("report.css", "graph.css", "tag_filter.css")
 )
 HTML_JS = "\n".join((ASSETS / f).read_text(encoding="utf-8") for f in ("tag_filter.js", "report.js"))
 # Cytoscape (ADR-0005) and the diagram code, inlined: report.html stays offline
