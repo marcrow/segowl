@@ -813,6 +813,8 @@ class Mission:
             text, log = mn.add_line(text, line), [f"+ {line}"]
         elif op and "remove" in op:
             n = int(op["remove"])
+            if not 0 < n <= len(text.splitlines()):
+                raise ValueError(f"No line {n} in machine_names.csv")
             log, text = [f"− {text.splitlines()[n - 1].strip()}"], mn.remove_lines(text, [n])
         elif op and "join" in op:
             text, log = mn.join(text, names, *op["join"])

@@ -250,6 +250,11 @@ def test_app_previews_a_draft_saves_it_and_refuses_one_that_does_not_load(tmp_pa
     assert d["text"].startswith(mn.HEADER) and d["preview"]["rules"]["suffix"][0]["hits"] == 2
     assert [x["name"] for x in d["preview"]["machines"]] == ["srv001", "srv009"]
     assert not (tmp_path / mn.FILE).exists()  # a draft writes nothing
+    assert m.machine_names("same-machine;srv001;srv0009\n")["preview"]["warnings"] == [
+        "line 1: srv0009 is in no inventory name"
+    ]
+    with pytest.raises(ValueError, match="No line 99"):
+        m.machine_names(d["text"], {"remove": 99})
     saved = m.save_machine_names(d["text"], "")
     assert (tmp_path / mn.FILE).read_text() == d["text"]
     with pytest.raises(Conflict):

@@ -38,7 +38,7 @@ async function save() {
   try {
     const r = await api("/api/inventory", {fp: D.fp, columns: D.columns, rows: rows(), zones: D.zones});
     D.fp = {...D.fp, ...r.fp}; dirty = false; status("Saved ✓", "ok");
-    api("/api/machine-names").then(gotMN).catch(() => {}); // a renamed Interface may join or leave a Machine
+    reloadMN().catch(() => {}); // a renamed Interface may join or leave a Machine
   } catch (e) {
     if (e.status === 409) { status("Modified elsewhere since you loaded it", "err"); banner(`${esc(e.message)}`, [["Reload", () => location.reload(), "pri"]]); }
     else status("Not saved: " + e.message, "err");
@@ -121,10 +121,14 @@ function machineCell(r) {
   return `<span class="pill grp mpill" data-m="${esc(m)}" title="Show only this Machine">${esc(m)}</span> <span class="mn-why ${why.startsWith("same-machine") ? "man" : ""}">${esc(why)}</span>`
     + (j.zones.length > 1 ? ` <span class="mn-span" title="${esc(j.zones.join(", "))}">${j.zones.length} Zones</span>` : "");
 }
+let mnSeq = 0; // a gesture's reply must not be overwritten by an older reload
+async function reloadMN() { const n = ++mnSeq, d = await api("/api/machine-names"); if (n === mnSeq) gotMN(d); }
 function gotMN(d) {
+  mnSeq++;
+  const key = x => x ? JSON.stringify([x.preview.machine_of, x.preview.why_of, x.preview.machines]) : "", same = key(MN) === key(d);
   MN = d; const J = d.preview.machines, multi = J.filter(m => m.zones.length > 1).length;
   $("#mnline").innerHTML = `<div class="scanline">⇆ <span><b>${J.length}</b> Machine${J.length === 1 ? "" : "s"} joined by <code>machine_names.csv</code>${J.length ? ` · ${multi} span${multi === 1 ? "s" : ""} several Zones` : ""}${d.preview.errors.length ? ` · <span style="color:#8a1a1a">the file does not load: fix it there</span>` : ""}.</span><a href="/machine-names">Machine names →</a></div>`;
-  if (table) { table.redraw(true); applyFilter(); }
+  if (table && !same) { table.redraw(true); if (filterMachine || $("#jo").checked) applyFilter(); }
 }
 async function gesture(op, label) {
   try {
@@ -133,7 +137,7 @@ async function gesture(op, label) {
     gotMN(d); H.changed(label);
     toast(`${label}. machine_names.csv: ${d.log.join("  ")}${d.also.length ? `  · also separated: ${d.also.join(", ")}` : ""}`);
   } catch (e) {
-    if (e.status === 409) api("/api/machine-names").then(gotMN);
+    if (e.status === 409) reloadMN();
     toast((e.status === 409 ? "machine_names.csv changed elsewhere: reloaded, try again. " : "") + e.message);
   }
 }
@@ -220,7 +224,7 @@ function columns() {
     {title: "name", field: "name", width: 260, ...ac("name"), formatter: c => { const n = c.getValue(), k = nameCount[n] || 0; const d = namesDns(c.getRow().getData(), SN);
       return esc(n) + (k > 1 ? ` <span class="pill" title="${k} Interfaces">${k} ifs</span>` : "")
         + (d ? `<span class="dns" title="Name from the Scans' DNS resolution: ${esc(d.fqdn)}&#10;resolved by ${esc(srcList(d.by))}&#10;Names from Scans may update it; edit it and it becomes yours.">DNS</span>` : ""); }},
-    {title: "Machine", width: 260, headerSort: false, headerTooltip: "The Machine machine_names.csv resolves this Interface to (read-only). Click it: show only this Machine. Right-click a row: join or separate.", formatter: c => machineCell(c.getRow().getData())},
+    {title: "Machine", width: 260, headerSort: false, clipboard: false, headerTooltip: "The Machine machine_names.csv resolves this Interface to (read-only). Click it: show only this Machine. Right-click a row: join or separate.", formatter: c => machineCell(c.getRow().getData())},
     {title: "tags", field: "tags", width: 220, editor: tagEditor, headerTooltip: "Free-form labels (e.g. windows, admin). Double-click to edit, type to add a tag to the selection. Shared across all Interfaces of a Machine.", formatter: c => { const d = c.getRow().getData(); return tagChips(c.getValue(), d.name || d.ip); }},
   ];
   cols.push(...D.columns.filter(f => f !== "tags").map(f => ({title: f, field: f, editor: "input", width: 130})));

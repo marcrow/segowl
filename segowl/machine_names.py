@@ -292,11 +292,19 @@ def preview(text: str, rows: list[dict]) -> dict:
         ]
         zones = list(dict.fromkeys(x["zone"] for x in members))
         machines.append({"name": m.name, "zones": zones, "members": members})
+    known = {norm(n) for n in names} | {stem(norm(n), rules)[0] for n in names}
+    warnings = [
+        f"line {ln}: {x} is in no inventory name"
+        for ln, a, b in rules.same + rules.different
+        for x in (a, b)
+        if x not in known
+    ]
     n_machines = len(res.machines) + sum(1 for r in rows if not r.get("name"))
     why = {n: why for m in res.machines.values() for n, why in m.names.items()}
     return {
         "rules": out,
         "errors": errors + res.errors,
+        "warnings": warnings,  # a rule naming no inventory name: a typo, or a Machine renamed since
         "machines": sorted(machines, key=lambda x: x["name"]),
         "interfaces": len(rows),
         "n_machines": n_machines,

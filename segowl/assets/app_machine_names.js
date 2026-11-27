@@ -70,6 +70,7 @@ function previewHtml() {
       ${d ? `<span class="muted">(on disk: ${ps.machines.length})</span>` : ""}</span>
       <span class="muted">· ${multi} span several Zones · ${p.interfaces} Interfaces → ${p.n_machines} Machines</span></div>
     ${p.errors.map(e => `<div class="err">${esc(e)}</div>`).join("")}
+    ${p.warnings.map(e => `<div class="warn small">${esc(e)}</div>`).join("")}
     ${p.machines.length ? "" : '<p class="muted">No name joined yet. Declare a suffix (try <code>-adm</code>) and watch the Machines appear.</p>'}
     ${d ? `<label class="small" style="display:block;margin:6px 0"><input type="checkbox" id="onlyu" ${onlyUnsaved ? "checked" : ""}>
       Show only the unsaved changes <span class="muted">(${unsaved.length + gone.length})</span></label>` : ""}
