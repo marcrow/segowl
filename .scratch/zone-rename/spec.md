@@ -12,7 +12,7 @@ Rename a Zone in one gesture, every reference following.
 
 - Atomic: `zones.csv`, `inventory.csv`, `flow_policy.csv` and Zone references in `automations.ini` conditions are rewritten together, or nothing is.
 - Refused when the new name already exists (merging two Zones is a separate, future action).
-- Scan Profile targeting by Zone is chosen per export and not stored: nothing to rewrite there.
+- Scan Profile targeting by Zone is stored in `scan_targeting.csv` (per profile): rewritten too.
 - Docs: inventory section of the guide.
 
 ## Tickets

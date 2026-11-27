@@ -98,7 +98,7 @@ simple conditions). **Test** shows how many observations match before you save.
 | `tag` | Machine Tags (manual or derived from earlier tag Automations) |
 | `source` | the Source that observed it: its name or its IP |
 | `from` | the Source's Zone |
-| `policy` | allow, deny, undeclared: the Flow Policy verdict of an OPEN observation (empty for any other state); without a Flow Policy every OPEN observation is undeclared |
+| `policy` | allow, deny, undeclared: the Flow Policy verdict of an OPEN observation (empty for any other state, and without a Flow Policy, as in the report) |
 | `cross` | true when the Interface is in another Zone than the Source |
 | `pivot` | true on an OPEN observation of a Pivot Machine (several Zones, reached OPEN, as in the report) |
 

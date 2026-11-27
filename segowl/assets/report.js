@@ -244,14 +244,14 @@ function setTags(sel){
   // tab counts "n of m"; Scans and Diff say they are not narrowed
   const cnt=k=>document.querySelector(`.bigtabs [data-cnt="${k}"]`);
   const put=(k, html)=>{ const c=cnt(k); if(!c) return; if(c.dataset.orig===undefined) c.dataset.orig=c.innerHTML; c.innerHTML=KEEP?html:c.dataset.orig; };
-  const reached=new Set(Object.values(D.zt).flat().map(i=>D.ifm[i]));
+  const reached=[...new Set(Object.values(D.zt).flat())];  // target Interfaces reached, as the tab counts them
   put('pivots', ofN(D.pv.filter(keepM).length, D.pv.length));
   put('persource', ofN(Object.values(D.src).filter(l=>l.some(keepI)).length, Object.keys(D.src).length));
-  put('pertarget', ofN([...reached].filter(keepM).length, reached.size));
+  put('pertarget', ofN(reached.filter(keepI).length, reached.length));
   put('policy', `${ofN(D.fd.filter(keepI).length, D.fd.length)} Findings · ${ofN(D.ud.filter(keepI).length, D.ud.length)} undeclared`);
   ['scans', 'diff'].forEach(k=>{ const c=cnt(k); if(!c) return; c.dataset.orig??=c.innerHTML; put(k, c.dataset.orig+'<span class="notn">not narrowed</span>'); });
   const note=document.getElementById('tagnote');
-  note.innerHTML=KEEP ? `<div class="tagnote"><span>Narrowed to the Machines tagged <b>${sel.map(esc).join(' + ')}</b> (flow targets): ${[...reached].filter(keepM).length} of ${reached.size} reached Machines. Scans and Diff are not narrowed. Not saved: reopening the report shows everything.</span><a onclick="TAGF.set([])">Show all</a></div>` : '';
+  note.innerHTML=KEEP ? `<div class="tagnote"><span>Narrowed to the Machines tagged <b>${sel.map(esc).join(' + ')}</b> (flow targets): ${reached.filter(keepI).length} of ${reached.length} reached Interfaces. Scans and Diff are not narrowed. Not saved: reopening the report shows everything.</span><a onclick="TAGF.set([])">Show all</a></div>` : '';
   applyTags(document);
   graphsChanged();
   renderVisible(document.querySelector('.pane.active'));
@@ -283,7 +283,7 @@ function applyTags(scope){
   // Per source: a Source reaching no tagged target is hidden
   const sel=scope.querySelector('#srcsel');
   if(sel){
-    [...sel.options].forEach(o=>{ o.hidden=!(D.src[o.dataset.ip]||[]).some(keepI); });
+    [...sel.options].forEach(o=>{ o.hidden=!!KEEP && !(D.src[o.dataset.ip]||[]).some(keepI); });
     [...sel.querySelectorAll('optgroup')].forEach(g=>{ g.hidden=[...g.children].every(o=>o.hidden); });
     const first=[...sel.options].find(o=>!o.hidden);
     if(first && sel.selectedOptions[0] && sel.selectedOptions[0].hidden){ sel.value=first.value; showSource(first.value); }

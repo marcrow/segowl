@@ -415,8 +415,8 @@ def extract_observations(inv: Inventory, scans: dict, policy: list[Rule] | None 
 
     Each observation: {source, target, port, protocol, state, zone, machine, names, tag, source_names, from,
     cross, policy, pivot}. tag is a list[str] of manual tags (from Host.extra["tags"]); policy is the Flow
-    Policy verdict of an OPEN observation ("undeclared" without a Flow Policy, "" when not OPEN); pivot is
-    true on an OPEN observation of a Machine spanning several Zones (a Pivot Machine, as the report has it).
+    Policy verdict of an OPEN observation ("" when not OPEN or without a Flow Policy, as in the report);
+    pivot is true on an OPEN observation of a Machine spanning several Zones (a Pivot Machine).
     """
     from segowl.policy import UNDECLARED, decide
 
@@ -452,8 +452,8 @@ def extract_observations(inv: Inventory, scans: dict, policy: list[Rule] | None 
                 }
                 for port, proto, state in rec.ports:
                     verdict = ""
-                    if state == "open":
-                        rule = decide(policy, s, dst, (port, proto)) if policy else None
+                    if state == "open" and policy is not None:
+                        rule = decide(policy, s, dst, (port, proto))
                         verdict = UNDECLARED if rule is None else rule.action
                     obs.append(base | {"port": port, "protocol": proto, "state": state, "policy": verdict})
                 # grouped ports (rec.rest): a state like "closed" covering a range of ports

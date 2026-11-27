@@ -88,7 +88,11 @@ def run(inv, observations: list[dict], condition: str, groups: PortGroups, deriv
 
     def row(o: dict) -> list:
         p = (o["port"], o["protocol"])
-        label = f"{o['protocol']}:{format_ranges(o['ranges'])}" if o.get("_grouped") else port_label(p)
+        if o.get("_grouped"):  # a range, TCP implied as in port_label
+            r = format_ranges(o["ranges"])
+            label = r if o["protocol"] == "tcp" else f"{o['protocol']}:{r}"
+        else:
+            label = port_label(p)
         return [
             o["source"],
             o["target"],

@@ -539,7 +539,7 @@ def test_renaming_a_group_rewrites_rules_and_profiles(mission):
     with pytest.raises(ValueError, match="shipped"):
         mission.rename_group("web", "www", g["fp"])
     out = mission.rename_group("ops", "mgmt", g["fp"])
-    assert "1 Flow Policy rule(s), 1 Scan Profile(s) and 1 Automation condition(s)" in out["message"]
+    assert "1 Flow Policy rule(s), 1 Scan Profile(s), 1 Automation condition(s) and 0 Saved" in out["message"]
     assert "condition = port = @mgmt\n" in mission.text("automations.ini")
     assert mission.text("flow_policy.csv") == "src;dst;ports;action;comment\n*;app-01;@mgmt,80;allow;x\n"
     assert mission.text("scan_profiles.csv") == "name;ports;options\nq;@mgmt,@web;-Pn\nr;443;\n"

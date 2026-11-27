@@ -58,7 +58,7 @@ function model(rows) {
     else if (st === "closed" || st === "unfiltered") f.reach = true;
   }
   const srcs = [...new Set(rows.map(r => r[0]))], nodes = [];
-  for (const [d, m] of by) nodes.push({...node(d), links: [...m].map(([s, f]) => ({to: s, verdict: f.open ? "OPEN" : f.reach ? "REACHABLE" : "FILTERED",
+  for (const [d, m] of by) nodes.push({...node(d), links: [...m].map(([s, f]) => ({to: s, verdict: f.open ? "OPEN" : f.reach ? "REACHABLE" : "BLOCKED",
     ports: [...f.ports.values()], cross: H[s].zone !== H[d].zone}))});
   if (ghosts) {
     const ms = new Set(nodes.map(t => t.machine));

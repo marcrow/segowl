@@ -229,7 +229,11 @@ class Mission:
             check_fingerprints(
                 {self.file(n): fp.get(n, "") for n in ("inventory.csv", "zones.csv", "flow_policy.csv")}
             )
-            if zone and new in {r.get("zone") for r in self.rows()} | {z["name"] for z in self.zones()}:
+            if (
+                zone
+                and new != old
+                and new in {r.get("zone") for r in self.rows()} | {z["name"] for z in self.zones()}
+            ):
                 raise ValueError(f"Zone {new} already exists: merging two Zones is not a rename")
             field = "zone" if zone else "name"
             inv, n_inv = mf.rename_in_inventory(self.text("inventory.csv"), field, old, new)
@@ -238,18 +242,21 @@ class Mission:
             auto, n_auto = rename_in_ini(self.text("automations.ini"), fields, old, new)
             queries, n_q = rename_in_ini(self.text(sq.FILE), fields, old, new)
             tgt, n_tgt = mf.rename_token(self.text("scan_targeting.csv"), 1, old, new) if zone else ("", 0)
-            # every new text computed: now write
-            write_file(self.file("inventory.csv"), inv)
-            if n_pol:
-                write_file(self.file("flow_policy.csv"), pol)
+            writes = {"inventory.csv": inv}
+            writes |= {"flow_policy.csv": pol} if n_pol else {}
             if zone and self.file("zones.csv").is_file():
-                write_file(self.file("zones.csv"), mf.rename_in_zones(self.text("zones.csv"), old, new))
-            if n_auto:
-                write_file(self.file("automations.ini"), auto)
-            if n_q:
-                write_file(self.file(sq.FILE), queries)
-            if n_tgt:
-                write_file(self.file("scan_targeting.csv"), tgt)
+                writes["zones.csv"] = mf.rename_in_zones(self.text("zones.csv"), old, new)
+            writes |= {"automations.ini": auto} if n_auto else {}
+            writes |= {sq.FILE: queries} if n_q else {}
+            writes |= {"scan_targeting.csv": tgt} if n_tgt else {}
+            before = {n: self.text(n) if self.file(n).is_file() else None for n in writes}
+            try:  # every new text computed: write them all, or put every file back
+                for n, text in writes.items():
+                    write_file(self.file(n), text)
+            except OSError:
+                for n, text in before.items():
+                    write_file(self.file(n), text)
+                raise
             also = [f"{n_auto} Automation condition(s)"] * bool(n_auto) + [f"{n_q} Saved Query(ies)"] * bool(
                 n_q
             )
@@ -402,8 +409,8 @@ class Mission:
             if n_q:
                 write_file(self.file(sq.FILE), queries)
         msg = (
-            f"Renamed @{old} → @{new}: {n_pol} Flow Policy rule(s), {n_prof} Scan Profile(s) and "
-            f"{n_auto} Automation condition(s) rewritten"
+            f"Renamed @{old} → @{new}: {n_pol} Flow Policy rule(s), {n_prof} Scan Profile(s), "
+            f"{n_auto} Automation condition(s) and {n_q} Saved Query(ies) rewritten"
         )
         return {"fp": {n: fingerprint(self.file(n)) for n in GROUP_FILES}, "message": msg}
 

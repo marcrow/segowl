@@ -1133,8 +1133,8 @@ def test_policy_is_the_flow_policy_verdict_of_open_observations():
     assert _hits("policy = deny", pol) == ["kali>dc:tcp/22", "kali>dc:tcp/3389", "kali>dc:udp/161"]
     assert _hits("policy = allow", pol) == ["pc1>web:tcp/80"]
     assert _hits("policy = undeclared", pol) == ["kali>web:tcp/80"]  # closed / grouped: no verdict
-    # without a Flow Policy, every OPEN flow is undeclared (no rule covers it)
-    assert len(_hits("policy = undeclared")) == len(_hits("state = open")) == 5
+    # without a Flow Policy no verdict, as in the report (no Findings, no undeclared flows)
+    assert _hits("policy = undeclared") == [] and len(_hits("policy != undeclared")) == 8
 
 
 def test_pivot_is_true_on_open_observations_of_a_machine_spanning_zones():
