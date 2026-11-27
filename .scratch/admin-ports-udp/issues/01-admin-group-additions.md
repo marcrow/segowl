@@ -1,6 +1,6 @@
 # Add the missing management ports to the admin Port Group
 
-Status: ready-for-agent
+Status: done
 Blocked by: –
 Spec: ../spec.md
 Type: task

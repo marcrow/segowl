@@ -143,6 +143,15 @@ def test_port_groups_override(tmp_path):
     assert "db" in groups  # other defaults kept
 
 
+def test_shipped_admin_group_covers_the_management_planes():
+    admin = load_port_groups()["admin"]
+    ports = {(proto, p) for proto, ranges in admin.items() for lo, hi in ranges for p in range(lo, hi + 1)}
+    tcp = {22, 23, 135, 139, 445, 512, 513, 514, 623, 2222, 3389, 5900, 5901, 5902, 5903, 5985, 5986, 8291}
+    tcp |= {47001, 2375, 2376, 6443, 10250, 2379, 5480, 8006, 9440, 8728, 8729, 830, 4786, 4505, 4506, 17990}
+    tcp |= {902, 2179, 16992, 16993, 17988}
+    assert ports == {("tcp", p) for p in tcp} | {("udp", 161), ("udp", 623)}
+
+
 def test_pivot_machine(tmp_path):
     inv_path = tmp_path / "inv.csv"
     inv_path.write_text(

@@ -100,7 +100,7 @@ udp:2055;Cisco NetFlow export (IOS XR default destination port);monitoring,netwo
 2375;Docker Engine API (plain HTTP) — unauthenticated API = root on the host;devops,admin,risky;Docker;yes
 2376;Docker Engine API (TLS);devops,admin;Docker;no
 2377;Docker Swarm cluster management;devops;Docker;no
-2379-2380;etcd client and peer — no TLS client auth or RBAC by default: all keys and secrets readable;devops,db,risky;etcd;
+2379-2380;etcd client and peer — no TLS client auth or RBAC by default: all keys and secrets readable;devops,db,admin,risky;etcd;
 3260;iSCSI target (RFC 7143);file;;yes
 3268;AD Global Catalog;directory;Microsoft;yes
 3269;AD Global Catalog over TLS;directory;Microsoft;no
@@ -119,6 +119,7 @@ udp:5355;LLMNR (RFC 4795) — name poisoning to capture credentials (CISA AA23-2
 5900-5903;VNC / RFB (RFC 6143) — 'None' security type or weak DES auth (8-char password);remote-access,risky;;yes
 5985;Microsoft WinRM (HTTP);admin;Microsoft;
 5986;Microsoft WinRM (HTTPS);admin;Microsoft;no
+47001;Microsoft WinRM listener (local WS-Management endpoint);admin;Microsoft;
 6000-6063;X11 (X Window System) — host-based access: any client on a listed host controls the display;remote-access,risky;;yes
 6443;Kubernetes API server;devops,admin;Kubernetes;no
 6513;NETCONF over TLS (RFC 7589);network,admin;;no
@@ -173,6 +174,8 @@ udp:1701;L2TP (RFC 2661);security,network;;yes
 443;HPE iLO web interface / Redfish;oob,admin;HPE;no
 17988;HPE iLO virtual media;oob;HPE;
 17990;HPE iLO remote console;oob;HPE;
+2381;HPE System Management Homepage;admin;HPE;no
+1311;Dell OpenManage Server Administrator;admin;Dell;no
 443;Dell iDRAC web interface / Redfish — root/calvin on units using the legacy default password;oob,admin,risky;Dell;no
 5900;Dell iDRAC virtual console, virtual media and remote file share (iDRAC9 before 6.00.02.00);oob,remote-access;Dell;no
 5901;Dell iDRAC VNC server (when enabled);oob,remote-access;Dell;
