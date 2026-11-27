@@ -289,3 +289,10 @@ nav{position:relative;align-items:stretch}.dd{position:relative;display:flex}
 .mn-file{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
 .mn-file pre{background:var(--navy);color:#e6f7ff;border-radius:8px;padding:10px;font-size:11.5px;min-height:60px;white-space:pre}
 .mn-file pre .add{color:#7CFFA8}.mn-file pre .del{color:#ff9a9a;text-decoration:line-through}
+/* Inventory: Machine column and the Machine part of the right-click menu (machine-names 06) */
+.ctxmenu{width:330px;max-height:none!important;overflow:visible!important}.ctxmenu .lab{font-size:11px;color:var(--slate);padding:2px 4px;text-transform:uppercase;letter-spacing:.05em;margin-top:4px}
+.mn-ctx{border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px}
+.mn-ctx .it{padding:5px 8px;border-radius:6px;cursor:pointer;display:flex;gap:6px;align-items:center;font-size:12.5px}.mn-ctx .it:hover,.mn-ctx .it.hl{background:#eefbff}
+.mn-ctx .jres{max-height:190px;overflow:auto;margin-top:4px}
+.mn-ctx .jres .small{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mn-ctx .z{margin-left:auto;display:flex;gap:2px}
+.mpill{cursor:pointer}

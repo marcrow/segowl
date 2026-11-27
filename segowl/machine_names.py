@@ -155,11 +155,17 @@ def resolve(rules: Rules, names: Iterable[str]) -> Resolution:
     machine_of, machines = {}, {}
     for root, members in groups.items():
         name = shown.get(root) or (members[0] if len(members) == 1 else norm(members[0]))
-        machines[name] = Machine(
-            name, {n: "" if name in (n, norm(n)) else why.get(norm(n), "same name") for n in members}
-        )
+        machines[name] = Machine(name, {n: _why(n, name, why) for n in members})
         machine_of.update(dict.fromkeys(members, name))
     return Resolution(machine_of, machines, errors)
+
+
+def _why(n: str, machine: str, why: dict[str, str]) -> str:
+    """Why real name `n` is in `machine`: "" when it bears the Machine name, unless kept apart."""
+    w = why.get(norm(n), "")
+    if machine in (n, norm(n)):
+        return w if w.startswith("kept apart") else ""
+    return w or "same name"
 
 
 def load(path: str | Path, names: Iterable[str]) -> Resolution:
@@ -287,6 +293,7 @@ def preview(text: str, rows: list[dict]) -> dict:
         zones = list(dict.fromkeys(x["zone"] for x in members))
         machines.append({"name": m.name, "zones": zones, "members": members})
     n_machines = len(res.machines) + sum(1 for r in rows if not r.get("name"))
+    why = {n: why for m in res.machines.values() for n, why in m.names.items()}
     return {
         "rules": out,
         "errors": errors + res.errors,
@@ -296,4 +303,5 @@ def preview(text: str, rows: list[dict]) -> dict:
         "zones": sorted({r.get("zone", "") for r in rows} - {""}),  # the app's Zone colour order
         "all": sorted(res.machines),  # every Machine name, for the Inventory's Join search (06)
         "machine_of": {r["ip"]: res.machine_of[r["name"]] for r in rows if r.get("name")},
+        "why_of": {r["ip"]: why[r["name"]] for r in rows if r.get("name")},
     }

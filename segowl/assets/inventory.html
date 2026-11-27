@@ -17,7 +17,8 @@ cell. Drag the <span style="display:inline-block;width:9px;height:9px;background
   </div>
   <div style="min-width:0">
     <div class="toolbar">
-      <input type="search" id="q" placeholder="Filter (ip, name, any column)…" style="width:220px"><span id="fz"></span>
+      <input type="search" id="q" placeholder="Filter (ip, name, Machine, any column)…" style="width:240px"><span id="fz"></span>
+      <label class="small"><input type="checkbox" id="jo"> Joined Machines only</label>
       <span class="sep"></span>
       <input type="text" id="cidr" placeholder="10.0.2.0/24" style="width:120px">
       <button class="btn" id="cidrb">+ Add range</button><button class="btn" id="addr">+ Row</button>
@@ -38,7 +39,7 @@ cell. Drag the <span style="display:inline-block;width:9px;height:9px;background
       <label class="btn">Upload CSV…<input type="file" id="upf" accept=".csv,.txt" hidden></label>
       <span style="margin-left:auto" class="small" id="cnt"></span><span class="status" id="st">Loading…</span>
     </div>
-    <div id="np" hidden></div><div id="banner"></div><div id="val"></div><div id="grid"></div>
+    <div id="mnline"></div><div id="np" hidden></div><div id="banner"></div><div id="val"></div><div id="grid"></div>
   </div>
 </div></main>
 <script src="/static/tabulator.min.js"></script><script src="/static/app_inventory.js"></script>

@@ -1,6 +1,6 @@
 # Inventory: Machine column, filter, join and separate by right-click
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 Spec: ../spec.md
 Type: task

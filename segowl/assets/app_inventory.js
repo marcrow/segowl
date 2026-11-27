@@ -6,6 +6,7 @@ const BASE = ["ip", "zone", "type", "name"];
 // ---------------------------------------------------------------- state
 let D = null, table = null, filterZone = null, dirty = false, saving = false, again = false, timer = null, hold = false, H = null;
 let dupSet = new Set(), nameCount = {}, SN = null; // SN: GET /api/scan-names
+let MN = null, filterMachine = null; // MN: GET /api/machine-names (machine-names 06): the file and the Machines it resolves
 const rows = () => table.getData();
 const zoneNames = () => { const s = [...D.zones.map(z => z.name)]; rows().forEach(r => { if (r.zone && !s.includes(r.zone)) s.push(r.zone); }); return s; };
 // ponytail: zoneNames() scans the rows on every chip; cache the sorted list if a large inventory feels slow
@@ -19,8 +20,10 @@ const zoneUse = z => ({ifs: rows().filter(r => r.zone === z).length, rules: D.re
 function changed(label) { H?.changed(label); persist(); }
 function persist() { analyse(); refreshSide(); dirty = true; status("Unsaved changes…"); clearTimeout(timer); if (!hold) timer = setTimeout(save, 1000); }
 // undo / redo (undoable, app_common.js): rows, Zones and extra columns as they were before each change
-const state = () => ({rows: rows(), zones: D.zones, columns: D.columns});
-function restore(s) { D.zones = s.zones; D.columns = s.columns; table.setColumns(columns()); table.replaceData(s.rows).then(() => { table.redraw(true); persist(); }); }
+const state = () => ({rows: rows(), zones: D.zones, columns: D.columns, mn: MN ? MN.text : ""});
+function restore(s) {
+  if (MN && s.mn !== MN.text) api("/api/machine-names", {text: s.mn, fp: MN.fp}).then(gotMN).catch(e => toast("machine_names.csv: " + e.message));
+  D.zones = s.zones; D.columns = s.columns; table.setColumns(columns()); table.replaceData(s.rows).then(() => { table.redraw(true); persist(); }); }
 function localError() {
   if (dupSet.size) return `duplicate IP ${[...dupSet][0]}`;
   const bad = rows().find(r => Object.values(r).some(v => v) && !ipOk(String(r.ip || "")));
@@ -35,6 +38,7 @@ async function save() {
   try {
     const r = await api("/api/inventory", {fp: D.fp, columns: D.columns, rows: rows(), zones: D.zones});
     D.fp = {...D.fp, ...r.fp}; dirty = false; status("Saved ✓", "ok");
+    api("/api/machine-names").then(gotMN).catch(() => {}); // a renamed Interface may join or leave a Machine
   } catch (e) {
     if (e.status === 409) { status("Modified elsewhere since you loaded it", "err"); banner(`${esc(e.message)}`, [["Reload", () => location.reload(), "pri"]]); }
     else status("Not saved: " + e.message, "err");
@@ -71,8 +75,10 @@ function refreshSide() {
   $("#zl").innerHTML = `<li class="${filterZone ? "" : "on"}" data-z=""><span class="dot" style="background:#c3cad6"></span>All Zones<span class="n">${rows().length}</span></li>`
     + zoneNames().map(z => { const u = zoneUse(z), d = (D.zones.find(x => x.name === z) || {}).desc || "";
       return `<li class="${filterZone === z ? "on" : ""}" data-z="${esc(z)}" title="${esc(d)}${u.rules ? ` · ${u.rules} Flow Policy reference(s)` : ""}"><span class="dot" style="background:${zoneColor(z)[1]}"></span><span class="zn">${esc(z)}</span><span class="n">${u.ifs}</span>${u.ifs || u.rules ? "" : `<span class="x muted" data-del="${esc(z)}" title="Delete (unused)">✕</span>`}</li>`; }).join("");
-  $("#fz").innerHTML = filterZone ? `<span class="pill">Zone: ${esc(filterZone)} <span class="x" id="fzx">✕</span></span>` : "";
+  $("#fz").innerHTML = (filterZone ? `<span class="pill">Zone: ${esc(filterZone)} <span class="x" id="fzx">✕</span></span>` : "")
+    + (filterMachine ? `<span class="pill grp">Machine: ${esc(filterMachine)} <span class="x" id="fmx">✕</span></span>` : "");
   if ($("#fzx")) $("#fzx").onclick = () => { filterZone = null; applyFilter(); refreshSide(); };
+  if ($("#fmx")) $("#fmx").onclick = () => { filterMachine = null; applyFilter(); refreshSide(); };
   $("#zl").querySelectorAll("li").forEach(li => {
     li.onclick = e => {
       if (e.target.dataset.del) { D.zones = D.zones.filter(z => z.name !== e.target.dataset.del); changed(`Zone ${e.target.dataset.del} deleted`); toast("Zone deleted"); return; }
@@ -100,6 +106,65 @@ async function renameEverywhere(kind, old, nw) {
     if (D.refs[old]) { D.refs[nw] = (D.refs[nw] || 0) + D.refs[old]; delete D.refs[old]; }
     analyse(); refreshSide(); dirty = false; H.clear(); status("Saved ✓", "ok"); toast(r.message); // the server rewrote several files: undo stops here
   } catch (e) { toast("Rename refused: " + e.message); H.clear(); refreshSide(); } // the row went back to its old name
+}
+
+// ---------------------------------------------------------------- Machine names (machine-names 06): column, filter, join / separate
+// The resolution is the server's (machine_names.py), from the saved inventory; the column is computed, never saved.
+const machineOf = r => (MN && MN.preview.machine_of[r.ip]) || r.name || r.ip;
+const joinedM = () => new Map(MN ? MN.preview.machines.map(m => [m.name, m]) : []);
+const joinedOf = r => joinedM().get(machineOf(r));
+const zonesOf = m => [...new Set(rows().filter(r => r.ip && machineOf(r) === m).map(r => r.zone).filter(Boolean))];
+function machineCell(r) {
+  if (!r.ip) return "";
+  const m = machineOf(r), j = joinedOf(r), why = (MN && MN.preview.why_of[r.ip]) || "";
+  if (!j) return `<span class="muted">${esc(m)}</span>${why.startsWith("kept apart") ? ` <span class="mn-why apart">${esc(why)}</span>` : ""}`;
+  return `<span class="pill grp mpill" data-m="${esc(m)}" title="Show only this Machine">${esc(m)}</span> <span class="mn-why ${why.startsWith("same-machine") ? "man" : ""}">${esc(why)}</span>`
+    + (j.zones.length > 1 ? ` <span class="mn-span" title="${esc(j.zones.join(", "))}">${j.zones.length} Zones</span>` : "");
+}
+function gotMN(d) {
+  MN = d; const J = d.preview.machines, multi = J.filter(m => m.zones.length > 1).length;
+  $("#mnline").innerHTML = `<div class="scanline">⇆ <span><b>${J.length}</b> Machine${J.length === 1 ? "" : "s"} joined by <code>machine_names.csv</code>${J.length ? ` · ${multi} span${multi === 1 ? "s" : ""} several Zones` : ""}${d.preview.errors.length ? ` · <span style="color:#8a1a1a">the file does not load: fix it there</span>` : ""}.</span><a href="/machine-names">Machine names →</a></div>`;
+  if (table) { table.redraw(true); applyFilter(); }
+}
+async function gesture(op, label) {
+  try {
+    await flush();
+    const d = await api("/api/machine-names", {fp: MN.fp, op});
+    gotMN(d); H.changed(label);
+    toast(`${label}. machine_names.csv: ${d.log.join("  ")}${d.also.length ? `  · also separated: ${d.also.join(", ")}` : ""}`);
+  } catch (e) {
+    if (e.status === 409) api("/api/machine-names").then(gotMN);
+    toast((e.status === 409 ? "machine_names.csv changed elsewhere: reloaded, try again. " : "") + e.message);
+  }
+}
+// the Machine part of the right-click menu: Separate when joined, then Join to a Machine… (search, arrows + Enter)
+function machineMenu(box, r, close) {
+  if (!r || !r.ip) { box.innerHTML = ""; return; }
+  if (!r.name) { box.innerHTML = `<div class="small muted mn-ctx">No name: an Interface without a name is its own Machine (its IP). Name it first to join it.</div>`; return; }
+  const m = machineOf(r), j = joinedOf(r), why = MN.preview.why_of[r.ip] || "";
+  box.innerHTML = `<div class="mn-ctx"><div class="small"><b class="mono">${esc(r.name)}</b> <span class="muted">· Machine <b>${esc(m)}</b></span></div>
+    ${j && why ? `<div class="it" data-act="sep">✂ Separate from <b>${esc(m)}</b> <span class="mn-why" style="margin-left:auto">${esc(why)}</span></div>` : ""}
+    <div class="lab">Join to a Machine…</div><input type="text" class="jq" placeholder="type a name: srv, fileserver…" autocomplete="off" style="width:100%">
+    <div class="jres"></div></div>`;
+  const q = box.querySelector(".jq"), res = box.querySelector(".jres"), J = joinedM();
+  let hl = 0;
+  const cands = () => { const v = q.value.trim().toLowerCase();
+    return MN.preview.all.filter(x => x !== m).filter(x => !v || x.toLowerCase().includes(v) || (J.get(x) && J.get(x).members.some(y => y.name.toLowerCase().includes(v))))
+      .sort((a, b) => (b.toLowerCase().startsWith(v) - a.toLowerCase().startsWith(v)) || a.localeCompare(b)).slice(0, 8); };
+  const draw = () => { const c = cands(); hl = Math.max(0, Math.min(hl, c.length - 1));
+    res.innerHTML = c.map((x, i) => `<div class="it ${i === hl ? "hl" : ""}" data-join="${esc(x)}"><b class="mono">${esc(x)}</b>
+      <span class="small muted" title="${J.get(x) ? esc(J.get(x).members.map(y => y.name).join(", ")) : ""}">${J.get(x) ? J.get(x).members.map(y => esc(y.name)).join(", ") : ""}</span><span class="z">${zonesOf(x).map(zoneChip).join("")}</span></div>`).join("")
+      || '<div class="muted small" style="padding:4px 8px">No Machine matches</div>'; };
+  const join = t => { close(); gesture({join: [r.name, t]}, `${r.name} joined to ${t}`); };
+  draw(); setTimeout(() => q.focus(), 0);
+  q.oninput = () => { hl = 0; draw(); };
+  q.onkeydown = e => { const c = cands();
+    if (e.key === "ArrowDown") { hl = Math.min(hl + 1, c.length - 1); draw(); e.preventDefault(); }
+    if (e.key === "ArrowUp") { hl = Math.max(hl - 1, 0); draw(); e.preventDefault(); }
+    if (e.key === "Enter" && c[hl]) { e.preventDefault(); join(c[hl]); }
+    if (e.key === "Escape") close(); };
+  box.onclick = e => { const t = e.target.closest("[data-join]"); if (t) return join(t.dataset.join);
+    if (e.target.closest('[data-act="sep"]')) { close(); gesture({separate: r.name}, `${r.name} separated from ${m}`); } };
 }
 
 // ---------------------------------------------------------------- tags
@@ -155,13 +220,16 @@ function columns() {
     {title: "name", field: "name", width: 260, ...ac("name"), formatter: c => { const n = c.getValue(), k = nameCount[n] || 0; const d = namesDns(c.getRow().getData(), SN);
       return esc(n) + (k > 1 ? ` <span class="pill" title="${k} Interfaces">${k} ifs</span>` : "")
         + (d ? `<span class="dns" title="Name from the Scans' DNS resolution: ${esc(d.fqdn)}&#10;resolved by ${esc(srcList(d.by))}&#10;Names from Scans may update it; edit it and it becomes yours.">DNS</span>` : ""); }},
+    {title: "Machine", width: 260, headerSort: false, headerTooltip: "The Machine machine_names.csv resolves this Interface to (read-only). Click it: show only this Machine. Right-click a row: join or separate.", formatter: c => machineCell(c.getRow().getData())},
     {title: "tags", field: "tags", width: 220, editor: tagEditor, headerTooltip: "Free-form labels (e.g. windows, admin). Double-click to edit, type to add a tag to the selection. Shared across all Interfaces of a Machine.", formatter: c => { const d = c.getRow().getData(); return tagChips(c.getValue(), d.name || d.ip); }},
   ];
   cols.push(...D.columns.filter(f => f !== "tags").map(f => ({title: f, field: f, editor: "input", width: 130})));
   return cols;
 }
 const selCells = () => (table.getRanges() || []).flatMap(r => r.getCells().flat()).filter(c => c.getColumn().getField());
-const applyFilter = () => { const q = $("#q").value.toLowerCase(); table.setFilter(r => (!filterZone || r.zone === filterZone) && (!q || Object.values(r).some(v => String(v).toLowerCase().includes(q)))); };
+const applyFilter = () => { const q = $("#q").value.toLowerCase(), jo = $("#jo").checked;
+  table.setFilter(r => (!filterZone || r.zone === filterZone) && (!filterMachine || machineOf(r) === filterMachine) && (!jo || joinedOf(r))
+    && (!q || Object.values(r).concat(machineOf(r)).some(v => String(v).toLowerCase().includes(q)))); };
 const blank = () => Object.fromEntries([...BASE, ...D.columns].map(c => [c, c === "zone" ? (filterZone || "") : ""]));
 
 function series(vals, n) { // Excel-like: a trailing number increments (vm-01 → vm-02, 10.0.0.1 → 10.0.0.2), else repeat
@@ -311,7 +379,8 @@ document.addEventListener("mouseup", () => {
 
 // ---------------------------------------------------------------- toolbar
 function wireToolbar() {
-  $("#q").oninput = applyFilter;
+  $("#q").oninput = applyFilter; $("#jo").onchange = applyFilter;
+  $("#grid").addEventListener("click", e => { const p = e.target.closest(".mpill"); if (!p) return; e.stopPropagation(); filterMachine = p.dataset.m; applyFilter(); refreshSide(); }, true);
   $("#delr").onclick = () => {
     const rs = [...new Set(selCells().map(c => c.getRow()))];
     if (!rs.length) { toast("Select cells in the rows to delete first"); return; }
@@ -359,7 +428,7 @@ function wireToolbar() {
   $("#tagv").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); bulkTag(true, $("#tagv")); $("#tagdp").hidden = true; } if (e.key === "Escape") $("#tagdp").hidden = true; };
   // right-click context menu
   const ctx = document.createElement("div"); ctx.className = "drop ctxmenu"; ctx.hidden = true;
-  ctx.innerHTML = `<input type="text" placeholder="tag name" list="ctxtagdl" style="width:100%"><datalist id="ctxtagdl"></datalist>
+  ctx.innerHTML = `<div class="mnpart"></div><div class="lab">Tags</div><input type="text" placeholder="tag name" list="ctxtagdl" style="width:100%"><datalist id="ctxtagdl"></datalist>
     <div style="margin-top:6px;display:flex;gap:6px"><button class="btn sm pri" data-ctx="add">+ Apply</button><button class="btn sm" data-ctx="rem">− Remove</button></div>`;
   document.body.append(ctx);
   const ctxInp = ctx.querySelector("input"), ctxDl = ctx.querySelector("datalist");
@@ -368,14 +437,15 @@ function wireToolbar() {
   ctx.querySelector('[data-ctx="rem"]').onclick = () => { bulkTag(false, ctxInp); closeCtx(); };
   ctxInp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); bulkTag(true, ctxInp); closeCtx(); } if (e.key === "Escape") closeCtx(); };
   document.getElementById("grid").addEventListener("contextmenu", e => {
-    const cell = e.target.closest('[tabulator-field="tags"]'); if (!cell) return;
+    const cell = e.target.closest(".tabulator-cell"); if (!cell) return;
     e.preventDefault();
     const clickedRow = table.getRows().find(r => r.getElement().contains(cell));
+    machineMenu(ctx.querySelector(".mnpart"), clickedRow && clickedRow.getData(), closeCtx);
     const selRows = [...new Set(selCells().map(c => c.getRow()))];
     ctxRows = (clickedRow && !selRows.includes(clickedRow)) ? [clickedRow] : null;
     fillTagDl(ctxDl); ctxInp.value = "";
-    Object.assign(ctx.style, {position: "fixed", left: e.clientX + "px", top: e.clientY + "px"});
-    ctx.hidden = false; setTimeout(() => ctxInp.focus(), 0);
+    ctx.hidden = false;
+    Object.assign(ctx.style, {position: "fixed", left: Math.min(e.clientX, innerWidth - ctx.offsetWidth - 8) + "px", top: Math.max(8, Math.min(e.clientY, innerHeight - ctx.offsetHeight - 8)) + "px"}); if (!ctx.querySelector(".jq")) setTimeout(() => ctxInp.focus(), 0);
   });
   document.addEventListener("mousedown", e => { if (!ctx.hidden && !ctx.contains(e.target)) closeCtx(); });
   $("#dl").onclick = async e => { if (dirty) { e.preventDefault(); try { await flush(); location.href = "/api/file/inventory.csv"; } catch (err) { toast(err.message); } } };
@@ -487,6 +557,7 @@ function applyNames(p, own) {
   try { D = await api("/api/inventory"); } catch (e) { status("Cannot load: " + e.message, "err"); return; }
   if (!D.columns.includes("tags")) D.columns.unshift("tags");
   SN = await api("/api/scan-names").catch(() => null);
+  gotMN(await api("/api/machine-names").catch(() => ({text: "", fp: "", preview: {machines: [], machine_of: {}, why_of: {}, all: [], errors: []}})));
   buildGrid(); wireToolbar();
   $("#npb").onclick = openNames;
   if (location.hash === "#names") table.on("tableBuilt", () => setTimeout(openNames)); // from the Scans line or the Flow Policy modal

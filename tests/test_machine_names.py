@@ -70,7 +70,7 @@ def test_different_machines_beats_the_affix_of_that_pair_only():
     r = res("suffix;-adm\nsuffix;-bck\ndifferent-machines;web;web-adm\n")
     assert r.machine_of["web-adm"] == "web-adm"
     assert r.machine_of["web-bck"] == "web"
-    assert r.machines["web-adm"].names == {"web-adm": ""}
+    assert r.machines["web-adm"].names == {"web-adm": "kept apart, line 9"}  # its own Machine, and why
 
 
 def test_contradiction_names_the_lines():
@@ -207,6 +207,9 @@ def test_separate_an_affix_join_writes_different_machines_and_join_undoes_it():
     sep, log, also = mn.separate(text, GEST, "srv001-adm")
     assert log == ["+ different-machines;srv001;srv001-adm"] and also == []
     assert _m(sep)["srv001-adm"] == "srv001-adm" and _m(sep)["srv003-adm"] == "srv003"
+    assert mn.resolve(mn.parse(sep)[0], GEST).machines["srv001-adm"].names == {
+        "srv001-adm": "kept apart, line 8"
+    }
     back, log = mn.join(sep, GEST, "srv001-adm", "srv001")
     assert back == text and log == ["− different-machines;srv001;srv001-adm"]
 
@@ -215,6 +218,8 @@ def test_join_writes_same_machine_and_separate_removes_it():
     text = mn.HEADER + "suffix;-adm\n"
     joined, log = mn.join(text, GEST, "old-box-17", "srv001")
     assert log == ["+ same-machine;srv001;old-box-17"] and _m(joined)["old-box-17"] == "srv001"
+    names = mn.resolve(mn.parse(joined)[0], GEST).machines["srv001"].names
+    assert names["srv001"] == "" and names["old-box-17"] == "same-machine, line 8"  # srv001 bears the name
     back, log, also = mn.separate(joined, GEST, "old-box-17")
     assert back == text and log == ["− same-machine;srv001;old-box-17"] and also == []
 
