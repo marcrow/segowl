@@ -14,6 +14,11 @@ command is shown live.
 
 - **Ports**: tick Port Groups, add nmap top ports, or search ports by product, tag or vendor (`veeam`, `oob`,
   `ldap`, `udp:161`…) in the Port Labels and the IANA registry.
+- **Include UDP**: next to the selected ports. On, `-sU` is added for the UDP ports; a badge says when they
+  only come from a Port Group ("UDP via @admin": `admin` holds `udp:161` and `udp:623`). Off, the profile is
+  **TCP only**: every UDP port, named or from a group, and `-sU` are dropped. UDP scans need root, so the
+  shipped `connect` profile (`-sT`, for a Source where you are not root) is TCP only. Keep UDP to a short list:
+  each UDP port is slow to conclude.
 - **Options**: each nmap option explained (SYN or connect, `-Pn`, timing, retries, rates, `-sV`, NSE scripts).
 - **Commands for Source**: targets come from the inventory, minus the Source's Machine. With targeting, only
   the matching subset.

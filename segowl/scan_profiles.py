@@ -1,8 +1,9 @@
 """Scan Profiles: reusable nmap recipes (ports + options) that never carry targets (GLOSSARY).
 
-scan_profiles.csv: name;ports;options
+scan_profiles.csv: name;ports;options[;description[;udp]]
   ports   : the Flow Policy port syntax (22,8000-8100,udp:161,@<Port Group>) plus top:<N> (nmap --top-ports)
   options : any nmap options except DENIED ones (targets, client data, output handled by SegOWL, --open)
+  udp     : no = TCP only, every udp:* port (explicit or from a Port Group) and -sU dropped; empty = yes
 
 nmap intersects --top-ports with -p instead of adding them (checked on nmap 7.94), so a profile
 that mixes both is exported as two Scans, <name>-top<N> and <name>-ports, merged later into the
@@ -49,18 +50,29 @@ class Profile:
     ports: str
     options: str
     description: str = ""  # what it is for; optional 4th column
+    udp: bool = True  # optional 5th column: "no" = TCP only (UDP needs root)
 
 
 def read_profiles(text: str) -> list[Profile]:
-    return [Profile(*(r + [""] * 4)[:4]) for _, r in csvfile.rows(text) if r[0].lower() != "name"]
+    rows = [(r + [""] * 5)[:5] for _, r in csvfile.rows(text) if r[0].lower() != "name"]
+    return [Profile(*r[:4], udp=r[4].strip().lower() != "no") for r in rows]
 
 
 def profiles_text(profiles: list[Profile]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\n")
-    # no description typed: the 3-column format stays; a row without one keeps its 3 cells
-    w.writerow(["name", "ports", "options"] + ["description"] * any(p.description for p in profiles))
-    w.writerows([p.name, p.ports, p.options] + [p.description] * bool(p.description) for p in profiles)
+    # no description typed, no TCP-only profile: 3 columns stay; a row keeps only the cells it needs
+    udp = not all(p.udp for p in profiles)
+    w.writerow(
+        ["name", "ports", "options"]
+        + ["description"] * (udp or any(p.description for p in profiles))
+        + ["udp"] * udp
+    )
+    w.writerows(
+        [p.name, p.ports, p.options]
+        + ([p.description, "yes" if p.udp else "no"] if udp else [p.description] * bool(p.description))
+        for p in profiles
+    )
     return buf.getvalue()
 
 
@@ -81,7 +93,18 @@ def split_ports(p: Profile, groups: PortGroups) -> tuple[int, PortSet]:
             raise ValueError(f"invalid top ports {token!r}")
         else:
             top = max(top, int(token[4:]))
-    return top, parse_port_set(",".join(rest), groups)
+    explicit = parse_port_set(",".join(rest), groups)
+    if not p.udp:
+        explicit.pop("udp", None)
+    return top, explicit
+
+
+def udp_via(p: Profile, groups: PortGroups) -> list[str]:
+    """The Port Groups that bring UDP into a profile naming no UDP port itself ("UDP via @admin")."""
+    tokens = [t.strip() for t in p.ports.split(",")]
+    if any(t.lower().startswith("udp:") for t in tokens):
+        return []
+    return [t[1:] for t in tokens if t.startswith("@") and groups.get(t[1:], {}).get("udp")]
 
 
 def validate(p: Profile, groups: PortGroups) -> list[str]:
@@ -105,7 +128,7 @@ def validate(p: Profile, groups: PortGroups) -> list[str]:
 def commands(p: Profile, groups: PortGroups, out_dir: str, targets: str) -> list[tuple[str, str, list[str]]]:
     """[(label, output base name, nmap argv)]: one Scan, or two when top ports meet explicit ports."""
     top, explicit = split_ports(p, groups)
-    opts = shlex.split(p.options)
+    opts = [o for o in shlex.split(p.options) if p.udp or o != "-sU"]
     spec = ",".join(f"{NMAP_PREFIX[proto]}:{format_ranges(r)}" for proto, r in sorted(explicit.items()) if r)
     with_udp = opts + (["-sU"] if "udp" in explicit and "-sU" not in opts else [])
     tcp_only = [o for o in opts if o != "-sU"]

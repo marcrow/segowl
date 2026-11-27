@@ -57,7 +57,7 @@ const uniq = base => { let n = base, k = 2; while (D.profiles.some(p => p.name =
 function load(i) { // i = -1: a new profile, not in the kit yet
   cur = i; mode = null;
   saved = i >= 0 ? D.profiles[i] : {name: uniq("new-profile"), ports: "", options: NEW_OPTIONS, description: "", imported: 0, targeting: {}};
-  P = {name: saved.name, ports: portList(saved.ports)}; o = parseOpts(saved.options);
+  P = {name: saved.name, ports: portList(saved.ports), udp: saved.udp !== false}; o = parseOpts(saved.options);
   const t = saved.targeting || {};
   const allZones = D.inventory_zones || [];
   tgt = {zones: [...(t.zones && t.zones.length ? t.zones : allZones)], tags: [...(t.tags || [])], combine: t.combine || "and"};
@@ -67,7 +67,7 @@ function tgtIsAll() {
   const allZones = D.inventory_zones || [];
   return !tgt.tags.length && tgt.zones.length === allZones.length && allZones.every(z => tgt.zones.includes(z));
 }
-const draft = () => ({name: saved.name, ports: P.ports.join(","), options: optStr(o), targeting: tgtIsAll() ? undefined : tgt});
+const draft = () => ({name: saved.name, ports: P.ports.join(","), options: optStr(o), udp: P.udp, targeting: tgtIsAll() ? undefined : tgt});
 function savedTgtNorm() {
   const st = saved.targeting || {};
   const allZones = D.inventory_zones || [];
@@ -77,9 +77,9 @@ function changes() {
   const was = portList(saved.ports);
   const sn = savedTgtNorm();
   const tgtChanged = JSON.stringify(tgt.zones.slice().sort()) !== JSON.stringify(sn.zones.slice().sort()) || JSON.stringify(tgt.tags.slice().sort()) !== JSON.stringify(sn.tags.slice().sort()) || tgt.combine !== sn.combine;
-  return {add: P.ports.filter(x => !was.includes(x)), rem: was.filter(x => !P.ports.includes(x)), opts: optStr(o) !== optStr(parseOpts(saved.options)), tgt: tgtChanged};
+  return {add: P.ports.filter(x => !was.includes(x)), rem: was.filter(x => !P.ports.includes(x)), opts: optStr(o) !== optStr(parseOpts(saved.options)), udp: P.udp !== (saved.udp !== false), tgt: tgtChanged};
 }
-const modified = () => { if (cur < 0) return true; const c = changes(); return !!(c.add.length || c.rem.length || c.opts || c.tgt); };
+const modified = () => { if (cur < 0) return true; const c = changes(); return !!(c.add.length || c.rem.length || c.opts || c.udp || c.tgt); };
 function commit() { drawMod(); preview(); }
 async function saveList(list, done) {
   if (saving) return; saving = true; status("Saving…");
@@ -95,8 +95,8 @@ function drawMod() {
   window.SegDraft = {name: cur >= 0 ? name : "", modified: mod}; window.dispatchEvent(new Event("draftchange"));
   $("#pf").disabled = mod; $("#pf").title = mod ? "Save or discard the changes first" : "";
   if (!mod) { $("#modbar").innerHTML = ""; return; }
-  const pills = cur < 0 ? `<b>New profile</b> <span class="small muted">not in the kit yet</span>` : `<b>Modified from ${esc(name)}</b> ${c.add.map(x => `<span class="pill" style="background:#e6f7ec">+ ${esc(x)}</span>`).join("")}${c.rem.map(x => `<span class="pill" style="background:#fde8e8;text-decoration:line-through">${esc(x)}</span>`).join("")}${c.opts ? `<span class="pill" style="background:#fff3d6">options: ${esc(optStr(o))}</span>` : ""}${c.tgt ? `<span class="pill" style="background:#d8f6ff">targeting</span>` : ""}`;
-  const descr = cur < 0 ? "" : `Variant of ${name}: ${[...c.add.map(x => "+" + x), ...c.rem.map(x => "−" + x), ...(c.opts ? ["options changed"] : [])].join(" ")}`;
+  const pills = cur < 0 ? `<b>New profile</b> <span class="small muted">not in the kit yet</span>` : `<b>Modified from ${esc(name)}</b> ${c.add.map(x => `<span class="pill" style="background:#e6f7ec">+ ${esc(x)}</span>`).join("")}${c.rem.map(x => `<span class="pill" style="background:#fde8e8;text-decoration:line-through">${esc(x)}</span>`).join("")}${c.opts ? `<span class="pill" style="background:#fff3d6">options: ${esc(optStr(o))}</span>` : ""}${c.udp ? `<span class="pill udp">${P.udp ? "UDP on" : "TCP only"}</span>` : ""}${c.tgt ? `<span class="pill" style="background:#d8f6ff">targeting</span>` : ""}`;
+  const descr = cur < 0 ? "" : `Variant of ${name}: ${[...c.add.map(x => "+" + x), ...c.rem.map(x => "−" + x), ...(c.opts ? ["options changed"] : []), ...(c.udp ? [P.udp ? "UDP on" : "TCP only"] : [])].join(" ")}`;
   const form = `<div class="toolbar" style="margin:6px 0 0"><input type="text" id="nv-name" value="${esc(cur < 0 ? name : uniq(name + "-v2"))}" style="width:170px" title="Profile name: letters, digits, . _ -">
     <input type="text" id="nv-desc" value="${esc(descr)}" placeholder="what it is for" style="flex:1;min-width:220px"><button class="btn sm pri" id="nv-ok">Save ${cur < 0 ? "the profile" : "the new version"}</button><button class="btn sm" data-mb="cancel">Cancel</button></div>`;
   const upd = `<div class="small" style="margin-top:6px">${saved.imported} Source(s) already hold Scans made with the previous version of ${esc(name)}; they keep the same name. Update it anyway? <button class="btn sm pri" data-mb="updok">Update ${esc(name)}</button> <button class="btn sm" data-mb="cancel">Cancel</button></div>`;
@@ -137,7 +137,9 @@ const preview = debounce(async () => {
   $("#cnt").textContent = c.targets !== undefined ? `${c.top ? "top " + c.top + " + " : ""}${c.tcp} TCP · ${c.udp} UDP` : "";
   $("#tcount").textContent = c.targets !== undefined ? `${c.targets} targets${c.filtered ? " (filtered)" : " (inventory minus Self)"}` : "";
   if ($("#tgt-count")) $("#tgt-count").innerHTML = c.filtered ? `<span class="n active">${c.machines}</span> Machines · <span class="n active">${c.targets}</span> Interfaces` : "";
-  $("#udph").innerHTML = c.udp ? `-sU added automatically for the <b>${c.udp}</b> UDP port(s)` : `<span class="muted">no UDP port selected</span>`;
+  const via = (r.udp_via || []).map(g => "@" + g).join(", ");
+  $("#udpvia").innerHTML = via ? `<span class="pill udp" title="No UDP port is named: it comes from the Port Group">${P.udp ? "UDP via" : "UDP of"} ${esc(via)}${P.udp ? "" : " dropped"}</span>` : "";
+  $("#udph").innerHTML = !P.udp ? `TCP only: every UDP port and -sU dropped, so no root needed for -sT` : c.udp ? `-sU added automatically for the <b>${c.udp}</b> UDP port(s) (needs root)` : `<span class="muted">no UDP port selected</span>`;
 }, 250);
 
 // ---------------------------------------------------------------- rendering
@@ -153,7 +155,7 @@ function render() {
   $("#topc").value = ["none", "100", "1000", "5000"].includes(top) ? "" : top;
   $("#tcp").innerHTML = TCP.map(([f, l]) => `<button data-f="${f}" class="${f === o.tcp ? "on" : ""}">${l} <span class="muted">${f}</span></button>`).join("");
   $("#tcph").textContent = TCP.find(x => x[0] === o.tcp)[2];
-  $("#opn").checked = o.pn; $("#tm").innerHTML = [2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === o.T ? "on" : ""}">T${n}</button>`).join("");
+  $("#udpon").checked = P.udp; $("#opn").checked = o.pn; $("#tm").innerHTML = [2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === o.T ? "on" : ""}">T${n}</button>`).join("");
   ["mr", "minrate", "hto"].forEach(k => $("#" + k).value = o[k]); Object.values(FLAGS).forEach(k => $("#" + k).checked = o[k]);
   $("#chips").innerHTML = P.ports.map((k, i) => `<span class="pill ${k.startsWith("@") ? "grp" : ""} ${k.startsWith("udp:") ? "udp" : ""}">${esc(k)}<span class="x" data-i="${i}">✕</span></span>`).join("") || `<span class="muted small">none yet</span>`;
   $("#schips").innerHTML = o.scripts.map((s, i) => `<span class="pill">${esc(s)}<span class="x" data-i="${i}">✕</span></span>`).join("");
@@ -246,6 +248,7 @@ function wire() {
   $("#tcp").onclick = e => { const b = e.target.closest("button"); if (b) set(() => o.tcp = b.dataset.f); };
   $("#tm").onclick = e => { const b = e.target.closest("button"); if (b) set(() => o.T = +b.dataset.n); };
   $("#opn").onchange = e => set(() => o.pn = e.target.checked);
+  $("#udpon").onchange = e => set(() => P.udp = e.target.checked);
   ["mr", "minrate", "hto"].forEach(k => $("#" + k).onchange = e => set(() => o[k] = e.target.value.trim()));
   Object.values(FLAGS).forEach(k => $("#" + k).onchange = e => set(() => o[k] = e.target.checked));
   $("#extra").onchange = e => { if (e.target.dataset.i) set(() => o.extra[+e.target.dataset.i].v = e.target.value.trim()); };

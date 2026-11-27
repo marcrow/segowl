@@ -22,7 +22,9 @@ Targeting section below; the commands are computed for the Source you pick. Chan
     <input type="search" id="q" placeholder="Search ports: veeam, oob, ldap, ssh, 3389, udp:161, network…" style="width:100%;margin-top:6px">
     <div id="lfbox"></div><div class="results" id="res"><div class="res muted">Port Labels (alternate ports included, e.g. ssh → 2222) and
       the IANA registry. <span class="kbd">↑↓</span> <span class="kbd">Enter</span> to add.</div></div>
-    <div style="margin-top:10px"><b class="small">Selected</b> <span class="small muted" id="cnt"></span><div id="chips" style="margin-top:4px"></div></div>
+    <div style="margin-top:10px"><b class="small">Selected</b> <span class="small muted" id="cnt"></span>
+      <label class="small" style="margin-left:12px" title="Off: every UDP port, named or from a Port Group, and -sU are dropped"><input type="checkbox" id="udpon"> <b>Include UDP</b></label>
+      <span id="udpvia"></span><div id="chips" style="margin-top:4px"></div></div>
   </div>
   <div class="card"><b>Options</b>
     <div class="opt"><label class="t">TCP scan</label><div class="seg" id="tcp"></div><div class="h" id="tcph"></div></div>

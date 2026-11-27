@@ -1,6 +1,6 @@
 # Admin Port Group coverage and a visible "Include UDP" toggle on Scan Profiles
 
-Status: ready-for-agent
+Status: done
 
 Vocabulary: `GLOSSARY.md` (Port Group, Port Label, Scan Profile, Auditor Kit).
 

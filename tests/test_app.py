@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from segowl import kits
+from segowl import scan_profiles as sp
 from segowl.app import Conflict, Mission, add_user, fingerprint, make_server, save_file
 from segowl.inventory import load_inventory
 from segowl.policy import load_policy
@@ -560,6 +561,35 @@ def test_a_hand_written_three_column_label_file_is_rewritten_without_loss(missio
     assert mission.text("port_labels.csv") == (
         "port;product;tags;vendor;cleartext\n# my notes\n9392;Veeam console;backup;;\n"
     )
+
+
+def test_a_tcp_only_profile_drops_every_udp_port_and_sU(mission):
+    tcp_only = {"name": "t", "ports": "top:100,@admin,udp:53", "options": "-sS -Pn -sU", "udp": False}
+    mission.save_profiles({"fp": "", "profiles": [tcp_only]})
+    assert (
+        mission.text("scan_profiles.csv")
+        == "name;ports;options;description;udp\nt;top:100,@admin,udp:53;-sS -Pn -sU;;no\n"
+    )
+    assert mission.profiles()["profiles"][0]["udp"] is False
+    script = mission.script("172.31.250.1", "t")
+    assert "-sU" not in script and "U:" not in script and "T:22" in script
+    assert mission.preview({**tcp_only, "src": "172.31.250.1"})["counts"]["udp"] == 0
+    assert mission.preview({**tcp_only, "ports": "top:100,@admin"})["udp_via"] == ["admin"]
+    warns = mission.preview({**tcp_only, "udp": True, "options": "-sT"})["warnings"]
+    assert any("UDP does" in w for w in warns)
+    assert (
+        mission.preview({**tcp_only, "udp": True, "ports": "@admin,udp:53"})["udp_via"] == []
+    )  # explicit UDP
+
+
+def test_shipped_connect_profile_is_tcp_only_and_broad_keeps_udp():
+    kit = Path(sp.__file__).parent / "kits" / "segmentation" / "scan_profiles.csv"
+    profiles = {p.name: p for p in sp.read_profiles(kit.read_text(encoding="utf-8"))}
+    groups = load_port_groups(None)
+    connect = " ".join(" ".join(argv) for _, _, argv in sp.commands(profiles["connect"], groups, "o", "t"))
+    broad = " ".join(" ".join(argv) for _, _, argv in sp.commands(profiles["broad"], groups, "o", "t"))
+    assert "-sU" not in connect and "U:" not in connect and "-sT" in connect
+    assert "-sU" in broad and "U:161,623" in broad
 
 
 def test_profile_descriptions_are_optional_and_never_invented(mission):

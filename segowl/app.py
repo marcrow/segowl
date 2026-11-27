@@ -437,7 +437,10 @@ class Mission:
 
     def save_profiles(self, data: dict) -> str:
         profiles = [
-            sp.Profile(*(str(p.get(k) or "").strip() for k in ("name", "ports", "options", "description")))
+            sp.Profile(
+                *(str(p.get(k) or "").strip() for k in ("name", "ports", "options", "description")),
+                udp=p.get("udp") is not False,
+            )
             for p in data.get("profiles", [])
         ]
         sets = self.groups()[0]
@@ -471,13 +474,16 @@ class Mission:
 
     def preview(self, data: dict) -> dict:
         p = sp.Profile(
-            str(data.get("name") or "profile"), str(data.get("ports", "")), str(data.get("options", ""))
+            str(data.get("name") or "profile"),
+            str(data.get("ports", "")),
+            str(data.get("options", "")),
+            udp=data.get("udp") is not False,
         )
         sets = self.groups()[0]
         errors = sp.validate(p, sets)
         src = str(data.get("src") or "")
         if errors:
-            return {"errors": errors, "commands": [], "counts": {}, "warnings": []}
+            return {"errors": errors, "commands": [], "counts": {}, "warnings": [], "udp_via": []}
         t = data.get("targeting") or {}
         zones = t.get("zones") or None
         tags = t.get("tags") or None
@@ -495,6 +501,8 @@ class Mission:
             )
         if (zones or tags) and not targets:
             warnings.append("Targeting yields 0 targets for this Source: check the zone/tag selection.")
+        if c["udp"] and "-sT" in p.options.split():
+            warnings.append("-sT needs no root, UDP does: untick Include UDP to scan without root.")
         if c["udp"] > 50:
             warnings.append(
                 f"{c['udp']} UDP ports × {len(targets)} targets: expect hours. Keep UDP to a short list."
@@ -511,6 +519,7 @@ class Mission:
                 "filtered": bool(zones or tags),
             },
             "warnings": warnings,
+            "udp_via": sp.udp_via(p, sets),
         }
 
     # ---- Flow Policy

@@ -18,6 +18,10 @@ Each audit can enrich the kit, and the next scan command is better for it.
 **Auditor Kit › Scan Profiles** lists the kit's recipes, each with what it is for. You build and adjust a scan
 on the **Scans** page: when you change a profile there, it offers to save it as a new version.
 
+`scan_profiles.csv` is `name;ports;options`, plus two optional columns: `description` and `udp` (`no` = TCP
+only, see [Include UDP](scanning.md#build-the-scan); empty means yes). A profile marked TCP only shows a
+**TCP only** chip here.
+
 ## Port Groups
 
 SegOWL ships `admin`, `directory`, `db`, `web` and `file` (grey rows). A Mission's `port_groups.csv`

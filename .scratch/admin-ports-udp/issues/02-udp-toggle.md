@@ -1,6 +1,6 @@
 # "Include UDP" toggle on Scan Profiles
 
-Status: ready-for-agent
+Status: done
 Blocked by: –
 Spec: ../spec.md
 Type: task
