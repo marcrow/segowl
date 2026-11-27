@@ -38,8 +38,10 @@ from segowl.verdict import ALIVE, BLOCK, EXCLUDED, NODATA, OPEN, REACH, STATE_RA
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 # the report takes the app's palette (app.css :root) so both stay one look
 APP_ROOT = re.search(r":root\{[^}]*\}", (ASSETS / "app.css").read_text(encoding="utf-8")).group()
-HTML_CSS = APP_ROOT + (ASSETS / "report.css").read_text(encoding="utf-8")
-HTML_JS = (ASSETS / "report.js").read_text(encoding="utf-8")
+HTML_CSS = APP_ROOT + "".join(
+    (ASSETS / f).read_text(encoding="utf-8") for f in ("report.css", "tag_filter.css")
+)
+HTML_JS = "\n".join((ASSETS / f).read_text(encoding="utf-8") for f in ("tag_filter.js", "report.js"))
 # Cytoscape (ADR-0005) and the diagram code, inlined: report.html stays offline
 GRAPH_JS = "\n".join(
     (ASSETS / f).read_text(encoding="utf-8") for f in ("cytoscape.min.js", "report_graph.js")
@@ -137,12 +139,13 @@ def _host_matrix_html(
     srcs = [ip for ip in dsts if ip in matrix]
     mpal = machine_palette(inv)
 
-    def th(ip: str) -> str:
+    def th(ip: str, col: bool = False) -> str:
         m = mpal.get(inv[ip].machine)
         style = f' style="background:{m[0]};color:{m[2]}"' if m else ""
-        return f'<th{style} title="{_host_title(inv[ip])}">{html.escape(inv[ip].short)}</th>'
+        mc = f' data-mc="{html.escape(inv[ip].machine)}"' if col else ""  # the tag filter hides the column
+        return f'<th{style}{mc} title="{_host_title(inv[ip])}">{html.escape(inv[ip].short)}</th>'
 
-    head = "".join(th(d) for d in dsts)
+    head = "".join(th(d, True) for d in dsts)
     rows = []
     for s in srcs:
         cells = [
@@ -187,7 +190,8 @@ def _zone_matrix_html(
             xmark = f'<span class="xp">{_ports_html(xp, highlight)}</span>' if xp else ""
             cells.append(
                 f'<td class="{VCLASS[a.verdict]}{f" p-{st}" if st else ""}"'
-                f'{_ports_attr(a.open_ports, highlight)} data-cap="6">'
+                f'{_ports_attr(a.open_ports, highlight)} data-cap="6"'
+                f' data-z="{html.escape(zs)}\t{html.escape(zd)}">'
                 f'{_pg(st)}<span class="pl">{txt}</span>{xmark}{pairs}</td>'
             )
         rows.append(f"<tr><th>{_zone_chip(zs, pal)}</th>{''.join(cells)}</tr>")
@@ -275,8 +279,9 @@ def _source_table_html(src: str, a: Analysis) -> str:
             continue
         c = row.get(d, Cell())
         more = bool(c.open_ports or c.conflicts)
+        dm = f' data-m="{html.escape(inv[d].machine)}"'
         rows.append(
-            ('<tr class="row-more" onclick="toggleMore(this)"><th>▸ ' if more else "<tr><th>")
+            (f'<tr class="row-more"{dm} onclick="toggleMore(this)"><th>▸ ' if more else f"<tr{dm}><th>")
             + f"{html.escape(inv[d].short)}</th>"
             f"<td>{html.escape(inv[d].zone)}</td><td>{html.escape(inv[d].htype)}</td>"
             f"<td>{_vb(c.verdict)}</td>"
@@ -295,7 +300,7 @@ def _source_table_html(src: str, a: Analysis) -> str:
         )
         if more:
             detail = _deferred(_port_detail(src, d, a, labels))  # built when the row is unfolded
-            rows.append(f'<tr class="more" hidden><td colspan="{7 + len(extras)}">{detail}</td></tr>')
+            rows.append(f'<tr class="more"{dm} hidden><td colspan="{7 + len(extras)}">{detail}</td></tr>')
     return (
         '<div class="tablewrap"><table class="fit"><thead><tr><th>target</th><th>zone</th><th>type</th>'
         "<th>verdict</th><th>open ports</th><th>tested ports</th><th>scans</th>"
@@ -612,7 +617,7 @@ def _pivots_html(a: Analysis) -> str:
                 -n_bypass,
                 -gains,
                 machine,
-                f'<div class="sec pivot{"" if gains else " calm"}">{head}{body}</div>',
+                f'<div class="sec pivot{"" if gains else " calm"}" data-m="{e(machine)}">{head}{body}</div>',
             )
         )
     return (
@@ -773,7 +778,7 @@ def _pertarget_tab(a: Analysis) -> str:
     opts = "".join(
         f'<option value="{e(label.get(m, m))} · {e(", ".join(ips))} · '
         f'{e(", ".join(sorted({inv[i].zone for i in ips})))}" '
-        f'data-k="tgt_{hid(ips[0])}">'
+        f'data-k="tgt_{hid(ips[0])}" data-m="{e(m)}">'
         for m, ips in reached.items()
     )
     panes = []
@@ -791,7 +796,7 @@ def _pertarget_tab(a: Analysis) -> str:
         copy_all = _copy_btn(total, "all the Machine’s open ports") if len(ips) > 1 else ""
         key = f"tgt_{hid(ips[0])}"
         pane = (
-            f'<div class="tgtpane sec" id="{key}">'
+            f'<div class="tgtpane sec" id="{key}" data-m="{e(m)}">'
             f'<h2>{e(m)} <span class="tag">{len(ips)} Interface(s) · {e(zones)}</span>'
             f'<span class="tag">{len(total)} port(s) open on the Machine</span></h2>'
             + (f'<p class="muted">Joined Machine: {_real_names(joins[m])}</p>' if m in joins else "")
@@ -806,7 +811,7 @@ def _pertarget_tab(a: Analysis) -> str:
         )
         panes.append(_deferred(pane, key))
     allrows = "".join(
-        f"<tr><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>"
+        f'<tr data-m="{e(inv[d].machine)}"><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>'
         f"<td>{e(inv[s].short)}</td><td>{e(inv[s].zone)}</td>"
         f"{_flow_row(a, s, d, c, st)}<td>{FLOW[st[(s, d)]][1] if (s, d) in st else ''}</td></tr>"
         for d in a.ordered_ips
@@ -814,7 +819,7 @@ def _pertarget_tab(a: Analysis) -> str:
         if (c := a.matrix[s].get(d)) is not None and c.verdict >= ALIVE
     )
     xrows = "".join(
-        f'<tr class="xrow"><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>'
+        f'<tr class="xrow" data-m="{e(inv[d].machine)}"><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>'
         f"<td>{e(inv[s].short)}</td><td>{e(inv[s].zone)}</td>"
         f"{_flow_row(a, s, d, c, st)}<td></td></tr>"
         for d in a.ordered_ips
@@ -905,6 +910,7 @@ def _source_graph(a: Analysis, s: str) -> dict:
     inv, multi = a.inv, set(a.machine_palette)
     return {
         "file": f"per-source-{inv[s].short}".replace(" · ", "-"),
+        "narrow": True,  # the tag filter keeps only its tagged targets
         "center": _node(a, s, multi),
         "nodes": [
             {**_node(a, d, multi), **_link(a, s, d)} for d, c in a.matrix[s].items() if c.verdict >= ALIVE
@@ -939,7 +945,8 @@ def _persource_tab(a: Analysis) -> str:
     options = "".join(
         f'<optgroup label="{html.escape(m)}">'
         + "".join(
-            f'<option value="src_{hid(s)}">{html.escape(inv[s].short)} ({html.escape(inv[s].zone)})</option>'
+            f'<option value="src_{hid(s)}" data-ip="{s}">'
+            f"{html.escape(inv[s].short)} ({html.escape(inv[s].zone)})</option>"
             for s in ips
         )
         + "</optgroup>"
@@ -1181,10 +1188,21 @@ def _diff_tab(a: Analysis) -> str:
     )
 
 
-def _flows_table(rows: list[list[str]], head: list[str], masked: list[list[str]] | None = None) -> str:
-    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+def _flows_table(
+    rows: list[list[str]],
+    head: list[str],
+    masked: list[list[str]] | None = None,
+    machines: Callable | None = None,
+) -> str:
+    """machines(row index, masked?) -> the target Machine of a flow row, for the tag filter."""
+
+    def tr(i: int, x: bool) -> str:
+        m = f' data-m="{html.escape(machines(i, x))}"' if machines else ""
+        return ('<tr class="xrow"' if x else "<tr") + m + ">"
+
+    body = "".join(tr(i, False) + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for i, r in enumerate(rows))
     xbody = "".join(
-        '<tr class="xrow">' + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in (masked or [])
+        tr(i, True) + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for i, r in enumerate(masked or [])
     )
     return (
         f'<div class="tablewrap"><table><thead><tr>{"".join(f"<th>{h}</th>" for h in head)}'
@@ -1209,12 +1227,12 @@ def _policy_tab(a: Analysis) -> str:
     def zkey(t: tuple) -> tuple:
         return inv[t[0]].zone, inv[t[1]].zone, t
 
-    findings = [flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in sorted(a.findings, key=zkey)]
-    masked_f = [
-        flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in sorted(a.masked_findings, key=zkey)
-    ]
-    undeclared = [flow(s, d, p) for s, d, p in sorted(a.undeclared, key=zkey)]
-    masked_u = [flow(s, d, p) for s, d, p in sorted(a.masked_undeclared, key=zkey)]
+    fs, xfs = sorted(a.findings, key=zkey), sorted(a.masked_findings, key=zkey)
+    us, xus = sorted(a.undeclared, key=zkey), sorted(a.masked_undeclared, key=zkey)
+    findings = [flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in fs]
+    masked_f = [flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in xfs]
+    undeclared = [flow(s, d, p) for s, d, p in us]
+    masked_u = [flow(s, d, p) for s, d, p in xus]
     rules = [
         [str(r.line), e(r.src), e(r.dst), e(r.ports_spec), r.action, e(r.comment), str(hits[r.line])]
         + ([] if hits[r.line] else ['<span class="warn">never matched</span>'])
@@ -1241,9 +1259,17 @@ def _policy_tab(a: Analysis) -> str:
         "undeclared, never a Finding.</p>"
         + _sec(
             '<span id="pf">Findings: OPEN flows explicitly denied</span>',
-            _flows_table(findings, side + ["rule", "comment"], masked_f),
+            _flows_table(
+                findings,
+                side + ["rule", "comment"],
+                masked_f,
+                lambda i, x: inv[(xfs if x else fs)[i][1]].machine,
+            ),
         )
-        + _sec('<span id="pu">Undeclared flows</span>', _flows_table(undeclared, side, masked_u))
+        + _sec(
+            '<span id="pu">Undeclared flows</span>',
+            _flows_table(undeclared, side, masked_u, lambda i, x: inv[(xus if x else us)[i][1]].machine),
+        )
         + _sec(
             '<span id="pr">Rules</span>',
             _flows_table(rules, ["line", "src", "dst", "ports", "action", "comment", "flows decided", ""]),
@@ -1339,6 +1365,44 @@ def _group_filter(a: Analysis) -> str:
     )
 
 
+def _tag_filter(a: Analysis) -> str:
+    """The Machine Tag filter (tag_filter.js) and what it recounts (report.js applyTags): every Machine's
+    tags (manual + derived), the target Interfaces reached per Zone pair and per Source, the Pivot Machines,
+    the target of each Finding and undeclared flow. Nothing when no Machine carries a tag."""
+    inv, ips = a.inv, a.ordered_ips
+    idx = {ip: i for i, ip in enumerate(ips)}
+    manual: dict[str, set[str]] = defaultdict(set)
+    for h in inv.values():
+        manual[h.machine] |= {t.strip() for t in h.extra.get("tags", "").split(",") if t.strip()}
+    tags_of = {m: ts | a.derived_tags.get(m, set()) for m, ts in manual.items()}
+    hand = set().union(*manual.values())
+    names = sorted(set().union(*tags_of.values()), key=lambda t: (t not in hand, t))
+    if not names:
+        return ""
+    ti = {t: i for i, t in enumerate(names)}
+    zt: dict[str, set[int]] = defaultdict(set)
+    src = {}
+    for s, row in a.matrix.items():
+        src[s] = [idx[d] for d in ips if (c := row.get(d)) is not None and c.verdict >= ALIVE]
+        for i in src[s]:
+            zt[f"{inv[s].zone}\t{inv[ips[i]].zone}"].add(i)
+    data = {
+        "tags": [[t, t not in hand] for t in names],
+        "ifm": [inv[ip].machine for ip in ips],
+        "zone": [inv[ip].zone for ip in ips],
+        "mt": {m: sorted(ti[t] for t in ts) for m, ts in sorted(tags_of.items()) if ts},
+        "zt": {k: sorted(v) for k, v in sorted(zt.items())},
+        "src": src,
+        "pv": sorted(a.pivots),
+        "fd": [idx[d] for _, d, _, _ in a.findings],
+        "ud": [idx[d] for _, d, _ in a.undeclared],
+    }
+    return (
+        '<div class="tagrow"><div id="tagf"></div></div>'
+        f'<script type="application/json" id="tag-data">{_json(data)}</script>'
+    )
+
+
 def write_html(a: Analysis, out_dir: str) -> str:
     tabs = _tabs(a)
     n_scans = sum(len(v) for v in a.scans.values())
@@ -1357,7 +1421,7 @@ def write_html(a: Analysis, out_dir: str) -> str:
     buttons = "".join(
         f'<a class="{"on" if i == 0 else ""}" data-tab="{key}" href="#{key}" '
         f"onclick=\"showTab('{key}');return false\">"
-        f"<b>{title}{f'<span class=n>{count}</span>' if count else ''}</b><span>{desc}</span></a>"
+        f"<b>{title}<span class=n data-cnt={key}>{count}</span></b><span>{desc}</span></a>"
         for i, (key, title, count, desc, _) in enumerate(tabs)
     )
     panes = "".join(
@@ -1365,6 +1429,7 @@ def write_html(a: Analysis, out_dir: str) -> str:
         f"{render(a) if i == 0 else _deferred_tab(render(a), f'tab-{key}')}</section>"
         for i, (key, _, _, _, render) in enumerate(tabs)
     )
+    tag_filter = _tag_filter(a)
     doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="{FAVICON}">
@@ -1373,8 +1438,8 @@ def write_html(a: Analysis, out_dir: str) -> str:
 <script>if(window.self!==window.top) document.body.classList.add('embed');</script>
 <header class="rhead"><div class="brand">{LOGO_SVG}<span>Seg<b>OWL</b></span></div>
 <div><h1>Network segmentation report</h1><div class="meta">{meta}</div></div></header>
-<div class="rtop"><div class="bigtabs">{buttons}</div>{_excl_toggle(a)}{_group_filter(a)}</div>
-<main>{panes}</main>{_palettes(a)}
+<div class="rtop"><div class="bigtabs">{buttons}</div>{_excl_toggle(a)}{_group_filter(a)}{tag_filter}</div>
+<main><div id="tagnote"></div>{panes}</main>{_palettes(a)}
 <script>{GRAPH_JS}</script>
 <script>{HTML_JS}</script></body></html>"""
     return write_output(out_dir, "report.html", doc)

@@ -43,6 +43,7 @@ const VORDER = ['ALIVE', 'REACHABLE', 'OPEN'];
 function viewNodes(D) {
   const set = groupSet(), out = [];
   for (const t of D.nodes) {
+    if (D.narrow && !keepM(t.machine)) continue;  // the Machine Tag filter keeps the tagged targets (report.js)
     let links = t.links || [{to: 'S', verdict: t.verdict, ports: t.ports, cross: t.cross}];
     if (set) links = links.flatMap(l => { if (l.keep) return [l]; const ports = l.verdict === 'OPEN' ? l.ports.filter(p => inRanges(p.l, set)) : [];
       return ports.length ? [{...l, ports}] : []; });
@@ -568,14 +569,17 @@ function zoneLinks(D) {
     return ports.length ? [{...l, ports}] : []; });
 }
 function zoneElements(g) {
-  const D = g.D, links = zoneLinks(D);
+  const D = g.D, links = zoneLinks(D), T = typeof KEEP !== 'undefined' && KEEP && tagData();
+  // Machine Tag filter (report.js): a Zone counts its tagged Interfaces, a link reaching none of them fades
+  const nz = z => T.ifm.filter((m, i) => keepM(m) && T.zone[i] === z).length;
   const els = D.nodes.map(z => { const [f, s, c] = D.zones[z.zone];
-    return {data: {id: 'z:' + z.zone, name: z.zone, label: `${z.zone}\n${z.n} Interface(s)`, fill: f, stroke: s, text: c}, classes: 'znode'}; });
+    return {data: {id: 'z:' + z.zone, name: z.zone, label: `${z.zone}\n${T ? nz(z.zone) + ' of ' : ''}${z.n} Interface(s)`, fill: f, stroke: s, text: c}, classes: 'znode'}; });
   for (const l of links) {
     const id = `e:${l.from}>${l.to}`, open = l.verdict === 'OPEN';
+    const fade = T && !(T.zt[l.from + '\t' + l.to] || []).some(keepI);
     els.push({data: {id, source: 'z:' + l.from, target: 'z:' + l.to, col: edgeCol(l), z: RANK[status(l)] || 0, l,
-      label: open ? '' : l.word}, classes: 'flow zflow' + (open ? '' : ' dash') + (l.from === l.to ? ' loop' : '')});
-    if (open) els.push({data: {id: 'p:' + id, of: id, col: edgeCol(l), ...tag(l, 170)}, classes: 'tag'});
+      label: open ? '' : l.word}, classes: 'flow zflow' + (open ? '' : ' dash') + (l.from === l.to ? ' loop' : '') + (fade ? ' faded' : '')});
+    if (open) els.push({data: {id: 'p:' + id, of: id, col: edgeCol(l), ...tag(l, 170)}, classes: 'tag' + (fade ? ' faded' : '')});
   }
   return els;
 }
@@ -586,6 +590,7 @@ const ZSTYLE = STYLE.concat([
   {selector: 'edge.zflow', style: {'curve-style': 'bezier', 'control-point-step-size': 46, width: 1.8, 'arrow-scale': 0.9, label: 'data(label)',
     'font-size': 10.5, color: SLATE, 'font-family': FONT, 'text-background-color': '#fff', 'text-background-opacity': 1, 'text-background-padding': 2}},
   {selector: 'edge.loop', style: {'loop-direction': '0deg', 'loop-sweep': '-50deg', 'control-point-step-size': 70}},
+  {selector: '.faded', style: {opacity: 0.18}},
 ]);
 function drawZones(g) {
   const cy = g.cy;

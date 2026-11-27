@@ -52,6 +52,15 @@ The **Port Group** chips filter every tab at once. Matrix cells show in a toolti
 verdict. The **Show exclusions** toggle reveals excluded ports and masked Findings greyed out in every table
 (state saved in localStorage). Diagrams, Pivot cards and Diff are not affected.
 
+**Machine Tags** narrows every tab to the flows whose **target** Machine carries all the tags you type
+(`#windows #admin`: AND, manual and derived tags alike; the list says how many Machines each tag would
+leave, a tag leaving none is greyed). The tab cards read "n of m"; Per target, Pivot Machines and the Flow
+Policy tables keep the tagged Machines only; Per source keeps each Source's tagged targets and hides a Source
+reaching none; the host matrix keeps their columns; the Zone matrix and the global diagram are recounted
+("2 of 9"), a Zone pair reaching no tagged target fades. Scans and Diff describe the Scans themselves: they
+are not narrowed, and say so. The cyan underline of the top bar shows a tag filter is on (amber: a Port
+Group; both combine). It works offline and is not remembered: reopening the file shows everything.
+
 **Joined Machines**: when the Mission's `machine_names.csv` joins several names into one Machine (see
 [Machine names](machine-names.md)), the report header counts the joins, and the Pivot Machines tab lists
 each joined Machine with its real names and what joined them (`srv001 · srv001-adm (suffix -adm)`,

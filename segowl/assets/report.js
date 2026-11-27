@@ -36,6 +36,7 @@ function buildTab(pane){
   return pane.ready ||= build(s).then(()=>{
     enhanceTables(pane); linkScans(pane); initDiff(pane);
     if(GROUP!=='') filterPorts(groupSet(), pane);
+    if(KEEP) applyTags(pane);
   });
 }
 window.addEventListener('load',()=>{
@@ -50,6 +51,7 @@ function openPane(key){
   return s.ready ||= build(s).then(el=>{
     enhanceTables(el); linkScans(el);
     if(GROUP!=='') filterPorts(groupSet(), el);
+    if(KEEP) applyTags(el);
     return el;
   });
 }
@@ -226,3 +228,71 @@ function copyPorts(btn){
   const fallback=()=>{const a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); done();};
   if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, fallback); else fallback();
 }
+
+// Machine Tag filter (tag-filter 02): the Machines carrying every picked tag (AND, manual + derived); it narrows the
+// flow TARGETS of every tab but Scans and Diff. Data: #tag-data (html.py _tag_filter). Not remembered on reopen.
+let KEEP=null;  // Set of the Machines kept, null = no tag filter
+let TD=null;
+const tagData=()=>TD||=JSON.parse(document.getElementById('tag-data').textContent);
+const keepM=m=>!KEEP || KEEP.has(m), keepI=i=>keepM(tagData().ifm[i]);
+const tagsOf=m=>new Set((tagData().mt[m]||[]).map(i=>tagData().tags[i][0]));
+const ofN=(n, m)=>KEEP && n!==m ? `<span class="of">${n}</span> of ${m}` : String(m);
+function setTags(sel){
+  const D=tagData();
+  KEEP=sel.length ? new Set(Object.keys(D.mt).filter(m=>{ const ts=tagsOf(m); return sel.every(t=>ts.has(t)); })) : null;
+  document.body.classList.toggle('tagged', !!KEEP);
+  // tab counts "n of m"; Scans and Diff say they are not narrowed
+  const cnt=k=>document.querySelector(`.bigtabs [data-cnt="${k}"]`);
+  const put=(k, html)=>{ const c=cnt(k); if(!c) return; if(c.dataset.orig===undefined) c.dataset.orig=c.innerHTML; c.innerHTML=KEEP?html:c.dataset.orig; };
+  const reached=new Set(Object.values(D.zt).flat().map(i=>D.ifm[i]));
+  put('pivots', ofN(D.pv.filter(keepM).length, D.pv.length));
+  put('persource', ofN(Object.values(D.src).filter(l=>l.some(keepI)).length, Object.keys(D.src).length));
+  put('pertarget', ofN([...reached].filter(keepM).length, reached.size));
+  put('policy', `${ofN(D.fd.filter(keepI).length, D.fd.length)} Findings · ${ofN(D.ud.filter(keepI).length, D.ud.length)} undeclared`);
+  ['scans', 'diff'].forEach(k=>{ const c=cnt(k); if(!c) return; c.dataset.orig??=c.innerHTML; put(k, c.dataset.orig+'<span class="notn">not narrowed</span>'); });
+  const note=document.getElementById('tagnote');
+  note.innerHTML=KEEP ? `<div class="tagnote"><span>Narrowed to the Machines tagged <b>${sel.map(esc).join(' + ')}</b> (flow targets): ${[...reached].filter(keepM).length} of ${reached.size} reached Machines. Scans and Diff are not narrowed. Not saved: reopening the report shows everything.</span><a onclick="TAGF.set([])">Show all</a></div>` : '';
+  applyTags(document);
+  graphsChanged();
+  renderVisible(document.querySelector('.pane.active'));
+}
+function applyTags(scope){
+  const D=tagData();
+  scope.querySelectorAll('[data-m]').forEach(el=>{ if(el.tagName!=='OPTION') el.classList.toggle('tagoff', !keepM(el.dataset.m)); });
+  // Host matrix: a target column of an untagged Machine is hidden
+  scope.querySelectorAll('table.mx').forEach(t=>{
+    const off=[...t.tHead.rows[0].cells].map(th=>th.dataset.mc!==undefined && !keepM(th.dataset.mc));
+    if(!off.some(Boolean) && !t.querySelector('.tagoff')) return;
+    [...t.rows].forEach(r=>[...r.cells].forEach((c, i)=>c.classList.toggle('tagoff', off[i])));
+  });
+  // Zone matrix: each cell counts the target Interfaces of the tagged Machines it reaches, out of all
+  scope.querySelectorAll('td[data-z]').forEach(td=>{
+    const l=D.zt[td.dataset.z]||[], n=l.filter(keepI).length;
+    let sm=td.querySelector('small.tagof'); if(sm) sm.remove();
+    td.classList.toggle('tag0', !!KEEP && l.length>0 && !n);
+    if(KEEP && l.length) td.insertAdjacentHTML('beforeend', `<small class="tagof">${n} of ${l.length} targets</small>`);
+  });
+  // Per target: the Machine list offers the tagged Machines only; the one shown follows
+  const list=scope.querySelector('#tgtlist');
+  if(list){
+    list.all||=[...list.options];
+    list.replaceChildren(...list.all.filter(o=>keepM(o.dataset.m)));
+    const shown=[...document.querySelectorAll('.tgtpane')].find(p=>p.style.display==='block');
+    if(list.options[0] && (!shown || !keepM(shown.dataset.m))){ document.getElementById('tgtq').value=''; pickTarget(list.options[0].value); }
+  }
+  // Per source: a Source reaching no tagged target is hidden
+  const sel=scope.querySelector('#srcsel');
+  if(sel){
+    [...sel.options].forEach(o=>{ o.hidden=!(D.src[o.dataset.ip]||[]).some(keepI); });
+    [...sel.querySelectorAll('optgroup')].forEach(g=>{ g.hidden=[...g.children].every(o=>o.hidden); });
+    const first=[...sel.options].find(o=>!o.hidden);
+    if(first && sel.selectedOptions[0] && sel.selectedOptions[0].hidden){ sel.value=first.value; showSource(first.value); }
+  }
+}
+let TAGF=null;
+window.addEventListener('DOMContentLoaded',()=>{
+  const el=document.getElementById('tagf'); if(!el) return;
+  const D=tagData(), ms=Object.keys(D.mt).map(tagsOf);
+  TAGF=tagFilter(el, {tags:()=>D.tags, machines:()=>ms, onChange:setTags,
+    note:'Narrows every tab to the flow targets carrying all of them (AND); Scans and Diff stay whole.'});
+});

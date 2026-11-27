@@ -286,3 +286,32 @@ def test_the_diff_data_carries_each_coverage_once(tmp_path, monkeypatch, capsys,
     data = json.loads(re.search(r'id="diff-data">(.*?)</script>', tab)[1])
     assert len(data["tested"]) == len({json.dumps(t, sort_keys=True) for t in data["tested"]}) >= 1
     assert all("tested" not in c for st in data["sets"] for c in st["cells"].values())
+
+
+def test_the_tag_filter_narrows_the_flow_targets_of_every_tab(tmp_path, monkeypatch, capsys):
+    doc = _demo_report(tmp_path, monkeypatch)
+    data = json.loads(re.search(r'id="tag-data">(.*?)</script>', doc)[1])
+    tags = [t for t, _ in data["tags"]]
+    windows = {m for m, ts in data["mt"].items() if tags.index("windows") in ts}
+    got = _in_chrome(
+        tmp_path,
+        doc,
+        "TAGF.set(['windows']); const on=el=>!el.classList.contains('tagoff');"
+        "const all=q=>[...document.querySelectorAll(q)];"
+        "await showTab('pertarget'); const tgt=all('#tgtlist option').map(o=>o.dataset.m);"
+        "const rows=all('#tab-pertarget details tbody tr').filter(on).map(r=>r.dataset.m);"
+        "await showTab('persource');"
+        "const src=[...document.querySelectorAll('.srcpane')].find(p=>p.style.display==='block');"
+        "const srows=[...src.querySelectorAll('tbody tr[data-m]')].filter(on).map(r=>r.dataset.m);"
+        "await showTab('global'); const zg=GRAPHS.find(g=>g.D.zonegraph);"
+        "const counts=[...document.querySelectorAll('.bigtabs [data-cnt]')].map(c=>c.textContent);"
+        "const labels=zg.cy.nodes('.znode').map(n=>n.data('label'));"
+        "TAGF.set([]); const back=document.querySelectorAll('.tagoff').length;"
+        "return {tgt, rows, srows, labels, counts, back,"
+        " note: document.getElementById('tagnote').textContent};",
+    )
+    assert windows and set(got["tgt"]) <= windows and got["tgt"]  # Per target offers the tagged Machines only
+    assert set(got["rows"]) <= windows and set(got["srows"]) <= windows and got["srows"]
+    assert all(" of " in label for label in got["labels"]), got["labels"]  # Zones recounted
+    assert any(" of " in c for c in got["counts"]) and got["counts"][-1] == "not narrowed"  # Diff
+    assert got["back"] == 0 and got["note"] == ""  # Show all: everything back

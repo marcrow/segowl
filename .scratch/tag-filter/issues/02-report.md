@@ -1,6 +1,6 @@
 # Tag filter in the report
 
-Status: ready-for-agent
+Status: done
 Blocked by: 01
 Spec: ../spec.md
 Type: task
@@ -17,3 +17,10 @@ Type: task
 
 - Works offline; the filter state shows clearly so a reader knows the view is narrowed.
 - Docs: `docs/guide/report.md`.
+
+## Comments
+
+- Done: the same `tag_filter.js` inlined in the report; `#tag-data` (html.py `_tag_filter`) carries every Machine's
+  tags and what is recounted (targets reached per Zone pair and per Source, Pivot Machines, Findings, undeclared
+  flows), so the "n of m" counts never wait for a deferred tab. Rows and panes carry `data-m` (the target Machine) and
+  hide with `.tagoff`; the host matrix hides the target columns too. Test: Chrome seam in `tests/test_outputs.py`.

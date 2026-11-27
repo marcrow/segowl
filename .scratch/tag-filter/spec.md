@@ -1,6 +1,6 @@
 # Filter by Machine Tag in the inventory and the report
 
-Status: ready-for-agent (prototype validated: ticket 00, variant C)
+Status: done
 
 Vocabulary: `GLOSSARY.md` (Machine Tag, Automation).
 
