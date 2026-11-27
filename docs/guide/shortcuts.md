@@ -17,6 +17,7 @@ Every editor saves as you go.
 | Select cells, then type | Fill every selected cell with what you type (suggestions from the column) |
 | ++ctrl+d++ | Fill down: copy the first row of the selection into the others |
 | Rename a Machine | Offers **Rename everywhere**: its other Interfaces and the Flow Policy follow |
+| Double-click a Zone in the Zones list | Rename it everywhere at once: the inventory, `zones.csv`, the Flow Policy, the Automation conditions (`zone = T1` becomes `zone = tier1`; a Machine or tag named `T1` is left alone) and the Scan Profile targeting. Refused when the new name is already a Zone (merging two Zones is not a rename) |
 | Type `#tag` in **Machine Tags** | Show only the Interfaces of the Machines carrying every tag picked (AND), manual and derived by Automations; the list gives how many Machines each tag would leave, ++enter++ or ++tab++ adds, ++backspace++ in the empty field removes the last |
 
 ## Scans: build the scan

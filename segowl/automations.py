@@ -35,33 +35,66 @@ class ParseError(Exception):
     pass
 
 
-def _tokenize(text: str) -> list[str]:
-    """Split a condition into tokens: words, operators, parentheses, quoted strings."""
-    tokens: list[str] = []
+def _spans(text: str) -> list[tuple[str, int, int]]:
+    """Tokens of a condition with where each starts and ends in `text`: words, operators, parentheses,
+    quoted strings (the token is the text between the quotes, the span includes them)."""
+    tokens: list[tuple[str, int, int]] = []
     i, n = 0, len(text)
     while i < n:
         if text[i].isspace():
             i += 1
         elif text[i] == '"':
             j = text.index('"', i + 1) if '"' in text[i + 1 :] else n
-            tokens.append(text[i + 1 : j])
+            tokens.append((text[i + 1 : j], i, min(j + 1, n)))
             i = j + 1
         elif text[i] in "()":
-            tokens.append(text[i])
+            tokens.append((text[i], i, i + 1))
             i += 1
         elif text[i : i + 2] == "!=":
-            tokens.append("!=")
+            tokens.append(("!=", i, i + 2))
             i += 2
         elif text[i] == "=":
-            tokens.append("=")
+            tokens.append(("=", i, i + 1))
             i += 1
         else:
             j = i
-            while j < n and text[j] not in ' \t"()=' and text[j : j + 2] != "!=":
+            while j < n and not text[j].isspace() and text[j] not in '"()=' and text[j : j + 2] != "!=":
                 j += 1
-            tokens.append(text[i:j])
+            tokens.append((text[i:j], i, j))
             i = j
     return tokens
+
+
+def _tokenize(text: str) -> list[str]:
+    return [t for t, _, _ in _spans(text)]
+
+
+ZONE_FIELDS = ("zone",)  # the fields whose value is a Zone: a Zone rename rewrites them
+MACHINE_FIELDS = ("machine",)  # likewise for a Machine rename
+
+
+def rename_in_condition(text: str, fields: tuple[str, ...], old: str, new: str) -> tuple[str, int]:
+    """`text` with the value `old` of every comparison on one of `fields` replaced by `new` (quoted when it
+    needs to be); everything else, spacing included, is kept. Returns (text, replacements)."""
+    sp, out, n = _spans(text), text, 0
+    for k in range(len(sp) - 2, 0, -1):  # from the end: earlier spans keep their offsets
+        (f, _, _), (op, _, _), (v, i, j) = sp[k - 1], sp[k], sp[k + 1]
+        if f.lower() in fields and op in ("=", "!=") and v == old:
+            q = new if new and not any(c in new for c in ' \t"()=!') else f'"{new}"'
+            out, n = out[:i] + q + out[j:], n + 1
+    return out, n
+
+
+def rename_in_ini(text: str, fields: tuple[str, ...], old: str, new: str) -> tuple[str, int]:
+    """automations.ini (or any file of `condition = …` lines) with its conditions renamed; the rest kept."""
+    out, n = [], 0
+    for line in text.splitlines(keepends=True):
+        key, sep, value = line.partition("=")
+        if sep and key.strip().lower() == "condition":
+            value, k = rename_in_condition(value, fields, old, new)
+            line, n = key + sep + value, n + k
+        out.append(line)
+    return "".join(out), n
 
 
 class _HasNode:

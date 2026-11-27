@@ -34,7 +34,16 @@ from segowl import cli, kits
 from segowl import machine_names as mn
 from segowl import mission_files as mf
 from segowl import scan_profiles as sp
-from segowl.automations import Automation, ParseError, load_automations, parse_condition, save_automations
+from segowl.automations import (
+    MACHINE_FIELDS,
+    ZONE_FIELDS,
+    Automation,
+    ParseError,
+    load_automations,
+    parse_condition,
+    rename_in_ini,
+    save_automations,
+)
 from segowl.inventory import BASE_COLUMNS, load_inventory
 from segowl.nmap import SCAN_EXT_PRIORITY, check_xml, discover_scans, parse_scan
 from segowl.policy import _kind as policy_kind
@@ -206,23 +215,43 @@ class Mission:
             return self.fps()
 
     def rename(self, kind: str, old: str, new: str, fp: dict) -> dict:
-        """Rename a Zone or a Machine in every file naming it, all or nothing."""
+        """Rename a Zone or a Machine in every file naming it (inventory, zones, Flow Policy, Automation
+        conditions, Scan Profile targeting), all or nothing."""
         new = new.strip()
         if kind not in ("zone", "machine") or not old or not new or ";" in new:
             raise ValueError("Invalid rename")
-        names = ["inventory.csv", "flow_policy.csv"] + (["zones.csv"] if kind == "zone" else [])
+        zone = kind == "zone"
         with LOCK:
-            check_fingerprints({self.file(n): fp.get(n, "") for n in names})
-            field = "zone" if kind == "zone" else "name"
+            # the files the editor holds; the others are read here, under the lock
+            check_fingerprints(
+                {self.file(n): fp.get(n, "") for n in ("inventory.csv", "zones.csv", "flow_policy.csv")}
+            )
+            if zone and new in {r.get("zone") for r in self.rows()} | {z["name"] for z in self.zones()}:
+                raise ValueError(f"Zone {new} already exists: merging two Zones is not a rename")
+            field = "zone" if zone else "name"
             inv, n_inv = mf.rename_in_inventory(self.text("inventory.csv"), field, old, new)
             pol, n_pol = mf.rename_in_policy(self.text("flow_policy.csv"), old, new)
+            fields = ZONE_FIELDS if zone else MACHINE_FIELDS
+            auto, n_auto = rename_in_ini(self.text("automations.ini"), fields, old, new)
+            tgt, n_tgt = mf.rename_token(self.text("scan_targeting.csv"), 1, old, new) if zone else ("", 0)
+            # every new text computed: now write
             write_file(self.file("inventory.csv"), inv)
-            if self.file("flow_policy.csv").is_file():
+            if n_pol:
                 write_file(self.file("flow_policy.csv"), pol)
-            if kind == "zone" and self.file("zones.csv").is_file():
+            if zone and self.file("zones.csv").is_file():
                 write_file(self.file("zones.csv"), mf.rename_in_zones(self.text("zones.csv"), old, new))
-            msg = f"Renamed {old} → {new}: {n_inv} Interface(s), {n_pol} Flow Policy field(s) rewritten"
-            return {"fp": self.fps(), "message": msg}
+            if n_auto:
+                write_file(self.file("automations.ini"), auto)
+            if n_tgt:
+                write_file(self.file("scan_targeting.csv"), tgt)
+            also = [f"{n_auto} Automation condition(s)"] * bool(n_auto) + [
+                f"{n_tgt} Scan targeting(s)"
+            ] * bool(n_tgt)
+            msg = f"Renamed {old} → {new}: {n_inv} Interface(s), {n_pol} Flow Policy field(s)"
+            return {"fp": self.fps(), "message": ", ".join([msg, *also]) + " rewritten"}
+
+    def zones(self) -> list[dict[str, str]]:
+        return mf.read_zones(self.text("zones.csv"))
 
     # ---- Overview: the state of each step, computed from the folder (nothing stored, ADR-0003)
     def overview(self) -> dict:

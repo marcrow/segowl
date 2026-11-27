@@ -1,6 +1,6 @@
 # Rename a Zone and rewrite its references
 
-Status: ready-for-agent
+Status: done
 Blocked by: –
 Spec: ../spec.md
 Type: task
@@ -14,3 +14,11 @@ Type: task
 - After renaming `T1` → `tier1`, the report is identical except for the name.
 - Renaming to an existing Zone name is refused with a clear message; no file changed.
 - An Automation condition `zone = T1` becomes `zone = tier1`; a Machine or tag literally named `T1` is untouched.
+
+## Comments
+
+- Done. The rename gesture already existed (double-click in the Zones list, `Mission.rename`); added: the server
+  refuses an existing Zone name before writing anything, every new text is computed before the first write, and
+  `automations.ini` conditions (`automations.rename_in_condition`, position-aware tokens) and `scan_targeting.csv`
+  (it does store Zones per profile, contrary to the spec's note) follow. A Machine rename rewrites `machine = …`
+  conditions the same way. The Zone fields live in `automations.ZONE_FIELDS` (saved-query adds `from`).

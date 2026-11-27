@@ -125,6 +125,33 @@ def test_zone_and_machine_renames_rewrite_inventory_and_policy(mission):
     assert "dmz;" in mission.text("inventory.csv")
 
 
+def test_a_zone_rename_leaves_the_report_identical_but_for_the_name(mission, as_built):
+    from segowl import cli
+
+    (mission.path / "automations.ini").write_text(
+        "[in data]\naction = tag\ncondition = zone = data and state = open\ntag = data\n"
+    )
+    (mission.path / "scan_targeting.csv").write_text("profile;zones;tags;combine\nquick;data,dmz;;or\n")
+
+    def report() -> str:
+        cli.run(cli.parse_args([str(mission.path)]))
+        return as_built((mission.path / "report" / "report.html").read_text(encoding="utf-8"))
+
+    before = report()
+    r = mission.rename("zone", "data", "data2", mission.inventory()["fp"])  # keeps its place in Zone order
+    assert "1 Automation condition(s), 1 Scan targeting(s)" in r["message"]
+    assert "condition = zone = data2 and state = open\ntag = data\n" in mission.text("automations.ini")
+    assert "quick;data2,dmz;;or" in mission.text("scan_targeting.csv")
+    assert report().replace("data2", "data") == before
+
+
+def test_renaming_a_zone_to_an_existing_one_changes_no_file(mission):
+    before = {f.name: f.read_bytes() for f in mission.path.iterdir() if f.is_file()}
+    with pytest.raises(ValueError, match="dmz already exists"):
+        mission.rename("zone", "data", "dmz", mission.inventory()["fp"])
+    assert {f.name: f.read_bytes() for f in mission.path.iterdir() if f.is_file()} == before
+
+
 def test_saving_without_zones_file_keeps_the_mission_cli_identical(mission):
     d = mission.inventory()
     mission.save_inventory(d)

@@ -1016,3 +1016,22 @@ def test_excluded_verdict_appears_in_html_report(tmp_path):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# ---------------------------------------------------------------- zone-rename: conditions follow
+
+
+def test_a_zone_rename_rewrites_the_zone_comparisons_only():
+    from segowl.automations import ZONE_FIELDS, rename_in_condition, rename_in_ini
+
+    cond = 'zone = T1 and (zone!=T1 or tag = T1) and machine = T1 and has(ZONE = "T1")'
+    out, n = rename_in_condition(cond, ZONE_FIELDS, "T1", "tier1")
+    assert (
+        n == 3 and out == "zone = tier1 and (zone!=tier1 or tag = T1) and machine = T1 and has(ZONE = tier1)"
+    )
+    assert rename_in_condition("zone = T1", ZONE_FIELDS, "T1", "tier 1") == ('zone = "tier 1"', 1)
+    ini = "# keep\n[a]\naction = tag\ncondition = zone = T1\ntag = T1\n"
+    assert rename_in_ini(ini, ZONE_FIELDS, "T1", "t2") == (
+        "# keep\n[a]\naction = tag\ncondition = zone = t2\ntag = T1\n",
+        1,
+    )

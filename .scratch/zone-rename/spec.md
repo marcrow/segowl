@@ -1,6 +1,6 @@
 # Rename a Zone from the inventory
 
-Status: ready-for-agent
+Status: done
 
 Vocabulary: `GLOSSARY.md` (Zone, Flow Policy, Automation).
 
