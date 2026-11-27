@@ -58,6 +58,24 @@ Tags can be **manual** (the auditor typed them in the inventory) or **derived** 
 Automation from Scan results). Derived tags are read-only: they appear in the report and in the editor but are
 never written to `inventory.csv`.
 
+**Filter by tags.** In **Inventory & Zones**, type `#windows #admin` in the **Machine Tags** field: only the
+Interfaces of the Machines carrying **every** tag picked stay shown (AND), manual and derived tags alike. While
+you type, the list gives how many Machines each tag would leave under the other filters (Zone, search); a tag
+leaving none is greyed. The count reads "2 of 34 Interfaces shown", a notice says what is shown, the matching
+tags are outlined, and **Show all** brings everything back. Editing still works on what is shown: tag a subset,
+fix its names. The report has the same field ([Reading the report](report.md#the-tabs)).
+
+### Renaming a Zone
+
+Double-click a Zone in the **Zones** list, type the new name, ++enter++: the Zone is renamed in one gesture
+everywhere it is named: `inventory.csv`, `zones.csv`, the Flow Policy, the Automation conditions and the
+Saved Queries (`zone = T1` and `from = T1` become `zone = tier1`, `from = tier1`; a Machine or a tag named `T1`
+is left alone) and the Scan Profile targeting. All the files are rewritten, or none. The report is identical
+but for the name.
+
+A name already taken by another Zone is refused: merging two Zones is not a rename. Undo (++ctrl+z++) stops at
+a rename, since several files changed: rename back to undo it.
+
 ### Your own columns
 
 Owner, criticality, OS, notes…: extra columns are allowed and shown in the report, with no logic attached. A
