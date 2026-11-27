@@ -192,7 +192,10 @@ def _comparison(f: str, op: str, val: str):
         if op == "=":
             return lambda obs, _v=v: obs["protocol"] == _v
         return lambda obs, _v=v: obs["protocol"] != _v
-    # zone, machine, tag: string comparison
+    if f == "machine":  # the shown name or any real name joined into it (machine_names.csv)
+        is_it = lambda obs, _v=val: obs["machine"] == _v or _v in obs.get("names", ())  # noqa: E731
+        return is_it if op == "=" else lambda obs: not is_it(obs)
+    # zone, tag: string comparison
     if op == "=":
         return lambda obs, _f=f, _v=val: _v in obs[_f] if _f == "tag" else obs[_f] == _v
     return lambda obs, _f=f, _v=val: _v not in obs[_f] if _f == "tag" else obs[_f] != _v
@@ -317,6 +320,10 @@ def extract_observations(inv: Inventory, scans: dict) -> list[dict]:
     tag is a list[str] of manual tags (from Host.extra["tags"]).
     """
     obs: list[dict] = []
+    names: dict[str, tuple[str, ...]] = {}  # Machine -> its real names, when machine_names.csv joined several
+    for h in inv.values():
+        if h.joined:
+            names[h.joined] = (*names.get(h.joined, (h.joined,)), h.name)
     for src, scan_list in scans.items():
         if src not in inv:
             continue
@@ -339,6 +346,7 @@ def extract_observations(inv: Inventory, scans: dict) -> list[dict]:
                             "state": state,
                             "zone": dst.zone,
                             "machine": dst.machine,
+                            "names": names.get(dst.machine, ()),
                             "tag": tags,
                         }
                     )
@@ -353,6 +361,7 @@ def extract_observations(inv: Inventory, scans: dict) -> list[dict]:
                             "state": state,
                             "zone": dst.zone,
                             "machine": dst.machine,
+                            "names": names.get(dst.machine, ()),
                             "tag": tags,
                             "_grouped": True,
                         }

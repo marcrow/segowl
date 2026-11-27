@@ -112,3 +112,58 @@ def test_prefix_and_suffix_on_one_name():
     r = res("suffix;-bck\nprefix;adm-\n", ["adm-srv006-bck", "srv006"])
     assert r.machine_of["adm-srv006-bck"] == "srv006"
     assert r.machines["srv006"].names["adm-srv006-bck"] == "suffix -bck + prefix adm-"
+
+
+# ---------------------------------------------------------------- effects on the analysis (ticket 03)
+def _joined_mission(tmp_path):
+    from segowl.inventory import load_inventory
+
+    (tmp_path / "inventory.csv").write_text(
+        "ip;zone;type;name;tags\n10.0.0.1;A;vm;srv001;linux\n10.0.1.1;B;vm;srv001-adm;admin\n"
+        "10.0.0.9;A;ws;srv009;\n10.0.1.9;B;ws;srv009-adm;\n"
+    )
+    (tmp_path / mn.FILE).write_text("suffix;-adm\n")
+    return load_inventory(str(tmp_path / "inventory.csv"))
+
+
+def test_joined_names_are_one_machine_for_pivots_self_tags_policy_and_automations(tmp_path):
+    from segowl.analysis import analyze
+    from segowl.automations import extract_observations, parse_condition
+    from segowl.nmap import parse_scan
+    from segowl.policy import load_policy
+
+    inv = _joined_mission(tmp_path)
+    assert inv["10.0.1.1"].machine == "srv001" and inv["10.0.1.1"].name == "srv001-adm"  # real name kept
+    assert inv["10.0.0.1"].extra["tags"] == inv["10.0.1.1"].extra["tags"] == "linux,admin"
+    scan = tmp_path / "10.0.0.9.gnmap"
+    scan.write_text(
+        "Host: 10.0.0.1 ()\tPorts: 22/open/tcp//ssh///\nHost: 10.0.1.9 ()\tPorts: 22/open/tcp//ssh///\n"
+    )
+    scans = {"10.0.0.9": [parse_scan(str(scan), "10.0.0.9")]}
+    a = analyze(inv, scans, [])
+    assert a.pivots == {"srv001": [("10.0.0.9", "10.0.0.1", [(22, "tcp")])]}
+    assert "10.0.1.9" not in a.matrix["10.0.0.9"]  # srv009-adm is the Source's own Machine: Self
+    (tmp_path / "pol.csv").write_text("src;dst;ports;action\n*;srv001-adm;22;deny\n")
+    rule = load_policy(str(tmp_path / "pol.csv"), inv, {})[0]
+    assert rule.matches(inv["10.0.0.9"], inv["10.0.0.1"], (22, "tcp"))  # names srv001-adm, hits srv001
+    obs = extract_observations(inv, scans)
+    for name in ("srv001", "srv001-adm"):
+        assert [o["target"] for o in obs if parse_condition(f"machine = {name}")[0](o)] == ["10.0.0.1"]
+
+
+def test_without_the_file_nothing_is_joined(tmp_path):
+    inv = _joined_mission(tmp_path)
+    (tmp_path / mn.FILE).unlink()
+    from segowl.inventory import load_inventory
+
+    inv = load_inventory(str(tmp_path / "inventory.csv"))
+    assert inv["10.0.1.1"].machine == "srv001-adm" and inv["10.0.0.1"].extra["tags"] == "linux"
+
+
+def test_a_source_scripts_skip_every_interface_of_its_joined_machine(tmp_path):
+    from segowl.app import Mission
+
+    _joined_mission(tmp_path)
+    targets = Mission(tmp_path).targets("10.0.0.9")
+    assert "10.0.1.9" not in targets and "10.0.1.1" in targets
+    assert Mission(tmp_path).targets("10.0.0.9", tags=["admin"]) == ["10.0.0.1", "10.0.1.1"]  # tags add up

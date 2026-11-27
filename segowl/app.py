@@ -843,11 +843,19 @@ class Mission:
         w.writerows(rows)
         return buf.getvalue()
 
+    def _machine_of(self) -> dict[str, str]:
+        """Interface IP -> Machine, names joined by machine_names.csv; {} if the inventory fails."""
+        try:
+            return {ip: h.machine for ip, h in load_inventory(str(self.file("inventory.csv"))).items()}
+        except SystemExit:
+            return {}
+
     def _effective_tags(self, rows: list[dict]) -> dict[str, set[str]]:
         """Machine name -> all tags (manual + derived)."""
         manual: dict[str, set[str]] = {}
+        machine_of = self._machine_of()
         for r in rows:
-            m = r.get("name") or r["ip"]
+            m = machine_of.get(r["ip"]) or r.get("name") or r["ip"]
             tags = [t.strip() for t in (r.get("tags") or "").split(",") if t.strip()]
             manual.setdefault(m, set()).update(tags)
         dt = self._derived_tags()
@@ -864,8 +872,10 @@ class Mission:
     ) -> list[str]:
         """Inventory Interfaces minus Self, optionally filtered by Zones and/or Machine Tags."""
         rows = self.rows()
-        machine = next((r.get("name") or r["ip"] for r in rows if r["ip"] == src), src)
-        candidates = [r for r in rows if (r.get("name") or r["ip"]) != machine]
+        machine_of = self._machine_of()
+        m_of = lambda r: machine_of.get(r["ip"]) or r.get("name") or r["ip"]  # noqa: E731
+        machine = next((m_of(r) for r in rows if r["ip"] == src), src)
+        candidates = [r for r in rows if m_of(r) != machine]
         if not zones and not tags:
             return [r["ip"] for r in candidates]
         zone_set = set(zones) if zones else None
@@ -873,7 +883,7 @@ class Mission:
         effective = self._effective_tags(rows) if tag_set else {}
         result = []
         for r in candidates:
-            m = r.get("name") or r["ip"]
+            m = m_of(r)
             in_zone = zone_set is None or r.get("zone", "") in zone_set
             has_tag = tag_set is None or bool(effective.get(m, set()) & tag_set)
             if zone_set is None:

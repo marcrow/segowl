@@ -1,6 +1,6 @@
 # Apply joined Machines throughout the analysis
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 Spec: ../spec.md
 Type: task
