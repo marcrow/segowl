@@ -39,3 +39,8 @@ Every Source sits in one "Sources" frame on the left, so all their flows leave f
 "Apart" is today's centre with its "Sources" frame made invisible. The Options summary on this page reads
 "⚙ Options: Sources in their Zone or apart, …" on a tinted bar so it is found. Checked on `mission-lab` with
 `port = @admin and cross = true` (the ticket's `cross` alone is not valid: `cross = true`).
+
+Review follow-up: with one edge per Zone, a flow inside a Source's own Zone keeps its node edge; a Source matching
+its own IP draws no loop (the table lists it); port tags point to the Source of their first flow. Known, left as is:
+in Zone mode the layout is always the ring (no other layout places Zones without a centre); unticking a Zone hides
+its Sources and their flows too.

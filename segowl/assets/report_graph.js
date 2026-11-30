@@ -35,8 +35,8 @@ const O = {...ODEF};
 try { Object.assign(O, JSON.parse(localStorage.getItem('segowl.graph') || '{}'), {arr: 'auto'}); } catch (e) { /* defaults */ }
 // The Zone arrangement is not remembered: every load starts on auto.
 const saveO = () => { try { localStorage.setItem('segowl.graph', JSON.stringify({...O, arr: undefined})); } catch (e) { /* not stored */ } };
-const GRAPHS = [];
-const srcInZone = D => D.sources && O.srcs !== 'apart';  // Saved Queries: Sources in their Zone frames, no centre  // every drawn diagram: {el, D, cy, arr, pin, side, hidden}
+const GRAPHS = [];  // every drawn diagram: {el, D, cy, arr, pin, side, hidden}
+const srcInZone = D => D.sources && O.srcs !== 'apart';  // Saved Queries: Sources in their Zone frames, no centre
 
 // The nodes around the centre, each with its links (flows to the centre; one implicit link to the Source when a
 // node is a target of it). The Port Group filter (report.js groupSet) keeps only the group's OPEN flows. A node
@@ -146,9 +146,8 @@ function oneEach(links) {
 function elements(g) {
   const D = g.D, inZone = srcInZone(D), tags = !portsIn(), end = to => inZone ? to : linkEnd(to);
   let rows = viewNodes(D);
-  const els = centre(D), at = {};
+  const els = centre(D), at = {}, src = new Map(inZone ? D.center.ifaces.map(i => [i.ip, i.zone]) : []);  // Source -> its Zone
   if (inZone) {  // each Source is one node in its Zone: a matched target stays one (marked), a ghost becomes the Source
-    const src = new Set(D.center.ifaces.map(i => i.ip));
     rows = rows.filter(t => !(t.ghost && src.has(t.ip))).map(t => src.has(t.ip) ? {...t, src: true} : t);
     const have = new Set(rows.map(t => t.ip));
     for (const i of D.center.ifaces) if (!have.has(i.ip)) rows.push({...i, src: true, links: [], ports: [], cross: false, verdict: '',
@@ -166,16 +165,18 @@ function elements(g) {
   for (const t of rows) {
     const m = O.mcol && t.multi ? D.machines[t.machine] : null, c = t.rows ? rowsCard(t) : card(t, t.bar || m), col = edgeCol(t);
     els.push({data: {id: t.ip, parent: 'z:' + t.zone, t, ...c, bc: m || '#c3cfdc'}, classes: 'tgt' + (t.ghost ? ' ghost' : '') + (t.src ? ' src' : '')});
-    if (O.edges === 'zone') continue;
-    for (const l of oneEach(t.links)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: end(l.to), target: t.ip, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, label: l.label || ''},
+    // One edge per Zone has no edge for a flow inside a Source's own Zone: that one keeps its node edge.
+    // A Source in its Zone that matched itself would be a loop: dropped (the table still lists it).
+    for (const l of oneEach(t.links)) if (!(inZone && l.to === t.ip) && (O.edges !== 'zone' || src.get(l.to) === t.zone)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: end(l.to), target: t.ip, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, label: l.label || ''},
       classes: (l.verdict === 'OPEN' && !l.dash ? 'flow' : 'flow dash') + ((l.inward ?? D.inward) ? ' in' : '') + (l.kind ? ' k-' + l.kind : '') + (l.label ? ' lab' : '')});
+    if (O.edges === 'zone') continue;
     if (tags && t.ports.length && !t.rows) {  // a rows card keeps its ports (they differ per Source Zone)
       const lr = tag(t, 100), tb = tag(t, Math.max(c.w - 10, 110));  // beside the node / over or under it
       els.push({data: {id: 'p:' + t.ip, of: t.ip, zone: t.zone, col, lr, tb, ...lr}, classes: 'tag'}); }
   }
   // One edge per Zone (per Zone and Interface around a Machine): its worst Flow Policy status; the nodes carry the detail.
   if (O.edges === 'zone') for (const z of zones) for (const l of oneEach(rows.filter(t => t.zone === z).flatMap(t => t.links))) {
-    if (inZone && D.center.ifaces.some(i => i.ip === l.to && i.zone === z)) continue;  // ponytail: a flow inside a Source's own Zone has no Zone edge; its node shows it
+    if (src.get(l.to) === z) continue;  // inside the Source's own Zone: its node edge, above
     const st = flowStatus(l), open = l.verdict === 'OPEN';
     els.push({data: {id: `ez:${z}>${l.to}`, zone: z, source: end(l.to), target: 'z:' + z, col: l.col || (!open ? REACH_COL : COL[st] || GREY), z: RANK[st] || 0},
       classes: (open && !l.dash ? 'flow zedge' : 'flow zedge dash') + ((l.inward ?? D.inward) ? ' in' : '')});
@@ -376,9 +377,11 @@ function shapeEdges(g, side) {
 }
 // Port tags sit on their edge, just before the target, on the side the edge comes in.
 function placeTags(g) {
-  const cy = g.cy, Sn = cy.$id('S'), S = Sn.nonempty() ? Sn.position() : {x: 0, y: 0}, U = {R: [-1, 0], L: [1, 0], T: [0, 1], B: [0, -1]};
+  const cy = g.cy, Sn = cy.$id('S'), U = {R: [-1, 0], L: [1, 0], T: [0, 1], B: [0, -1]};
   cy.batch(() => cy.nodes('.tag').forEach(k => {
-    const n = cy.$id(k.data('of')), d = n.connectedEdges('.flow').data('side'), p = n.position(), w = n.width() / 2, h = n.height() / 2;
+    const n = cy.$id(k.data('of')), es = n.connectedEdges('.flow'), d = es.data('side'), p = n.position(), w = n.width() / 2, h = n.height() / 2;
+    // No centre (Sources in their Zones): towards the Source of its first flow
+    const S = Sn.nonempty() ? Sn.position() : n.incomers('edge.flow').nonempty() ? n.incomers('edge.flow')[0].source().position() : {x: 0, y: 0};
     k.data(d === 'T' || d === 'B' ? k.data('tb') : k.data('lr'));
     let u;
     if (d) u = {x: U[d][0], y: U[d][1]};
