@@ -7,8 +7,8 @@ cell. Drag the <span style="display:inline-block;width:9px;height:9px;background
 <span class="kbd">Ctrl+V</span> pastes a block from a spreadsheet (rows are added as needed). Changes save automatically.</p>
 <div class="layout" style="grid-template-columns:240px minmax(0,1fr)">
   <div class="card" style="align-self:start">
-    <b>Zones</b><div class="muted small" style="margin:2px 0 6px">Click: show only this Zone · double-click: rename
-    everywhere · ✕: delete (only when unused)</div>
+    <b>Zones</b><div class="muted small" style="margin:2px 0 6px">Click a Zone: only its rows, and its actions above the grid
+    (✎ Rename everywhere, ✕ Delete when unused) · double-click: rename</div>
     <ul class="zlist" id="zl"></ul>
     <div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="nz" placeholder="New Zone…"
       style="flex:1;min-width:0"><button class="btn sm pri" id="nzb">Add</button></div>
@@ -16,6 +16,7 @@ cell. Drag the <span style="display:inline-block;width:9px;height:9px;background
       <label class="btn sm">Choose inventory.csv…<input type="file" id="izf" accept=".csv,.txt" hidden></label></div>
   </div>
   <div style="min-width:0">
+    <div id="zbar"></div>
     <div class="toolbar">
       <input type="search" id="q" placeholder="Filter (ip, name, Machine, any column)…" style="width:240px"><span id="fz"></span>
       <label class="small"><input type="checkbox" id="jo"> Joined Machines only</label>

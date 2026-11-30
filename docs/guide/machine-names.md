@@ -78,7 +78,7 @@ Zones (Pivot candidates), and why each name is in. Edits make a draft, highlight
 leaving with unsaved changes asks first. The file itself, on disk and as a diff, is at the bottom.
 
 **Inventory**: the read-only **Machine** column shows the joined Machine (click it to show only that Machine),
-**Joined Machines only** filters the grid. Right-click any cell of a row:
+**Joined Machines only** filters the grid. Right-click any cell of a row, then choose in its menu:
 
 | Gesture | What it writes |
 |---|---|

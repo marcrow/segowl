@@ -67,7 +67,8 @@ fix its names. The report has the same field ([Reading the report](report.md#the
 
 ### Renaming a Zone
 
-Double-click a Zone in the **Zones** list, type the new name, ++enter++: the Zone is renamed in one gesture
+Click a Zone in the **Zones** list: its bar appears above the grid. **✎ Rename**, type the new name, ++enter++
+(++esc++ cancels; double-clicking the Zone in the list works too): the Zone is renamed in one gesture
 everywhere it is named: `inventory.csv`, `zones.csv`, the Flow Policy, the Automation conditions and the
 Saved Queries (`zone = T1` and `from = T1` become `zone = tier1`, `from = tier1`; a Machine or a tag named `T1`
 is left alone) and the Scan Profile targeting. All the files are rewritten, or none. The report is identical
