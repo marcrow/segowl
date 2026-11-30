@@ -22,6 +22,7 @@ profile.
   shipped `connect` profile (`-sT`, for a Source where you are not root) is TCP only. Keep UDP to a short list:
   each UDP port is slow to conclude.
 - **Options**: each nmap option explained (SYN or connect, `-Pn`, timing, retries, rates, `-sV`, NSE scripts).
+- **Command**: the nmap command for any Source (`<source>` stands for its IP), with **Copy command**.
 
 Then, in step 2, click a Source's cell: a drawer shows its command, its targets (the inventory minus the
 Source's Machine; with targeting, only the matching subset), **⬇ Script**, **Copy command** and **Add files…**.

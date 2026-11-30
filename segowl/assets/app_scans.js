@@ -52,11 +52,6 @@ let opened = null; // "ip|profile" while the drawer shows it
 const closeDrawer = () => { drawer.classList.remove("vis"); opened = null; };
 drawer.onmousedown = e => { if (e.target === drawer) closeDrawer(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && opened) closeDrawer(); });
-function copyCmds(text) {
-  const select = () => { getSelection().selectAllChildren(drawer.querySelector(".cmds")); toast("Selected: press Ctrl+C to copy"); };
-  if (!navigator.clipboard) return select(); // plain HTTP away from localhost
-  navigator.clipboard.writeText(text).then(() => toast("Command copied"), select);
-}
 async function openDrawer(ip, name) {
   const key = opened = ip + "|" + name, mod = draftModified(name);
   const q = `src=${encodeURIComponent(ip)}&profile=${encodeURIComponent(name)}`;
@@ -73,7 +68,7 @@ async function openDrawer(ip, name) {
     <div class="toolbar">${mod ? "" : `<a class="btn pri" href="/api/script?${q}" title="the script to run on ${esc(ip)}: targets and commands">⬇ Script</a>`}
       ${cmds.length ? `<button class="btn" data-copy>⧉ Copy command</button>` : ""}<label class="btn">Add files…<input type="file" multiple accept=".xml,.gnmap,.nmap" hidden></label></div></div>`;
   drawer.querySelector(".x").onclick = closeDrawer;
-  if (cmds.length) drawer.querySelector("[data-copy]").onclick = () => copyCmds(cmds.map(c => c.cmd).join("\n"));
+  if (cmds.length) drawer.querySelector("[data-copy]").onclick = () => copyText(cmds.map(c => c.cmd).join("\n"), drawer.querySelector(".cmds"));
   const input = drawer.querySelector("input[type=file]");
   input.onchange = () => upload(ip, input.files).then(() => opened === key && openDrawer(ip, name));
   drawer.classList.add("vis"); drawer.querySelector(".x").focus();

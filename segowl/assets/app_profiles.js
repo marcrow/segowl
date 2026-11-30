@@ -137,6 +137,9 @@ const preview = debounce(async () => {
   if (!P) return;
   const r = await api("/api/profiles/preview", previewBody()).catch(e => ({errors: [e.message], warnings: []}));
   $("#warns").innerHTML = r.errors.map(e => `<div class="err">${esc(e)}</div>`).join("") + r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join("");
+  const cmds = r.commands || [];
+  $("#cmd").innerHTML = cmds.map((c, i) => `<div class="small muted" style="margin-top:6px">${cmds.length > 1 ? `Scan ${i + 1}/${cmds.length} · ` : ""}${esc(c.label)}${cmds.length > 1 && i === 0 ? " — nmap would intersect --top-ports with -p, so they run separately; SegOWL merges both into the Source View" : ""}</div><pre class="cmd">${esc(c.cmd)}</pre>`).join("");
+  $("#cpcmd").hidden = !cmds.length; $("#cpcmd").onclick = () => copyText(cmds.map(c => c.cmd).join("\n"), $("#cmd"));
   const c = r.counts || {};
   $("#cnt").textContent = cntText(c.targets !== undefined && c);
   if ($("#pc-cnt") && c.targets !== undefined) $("#pc-cnt").textContent = cntText(c);
@@ -162,7 +165,7 @@ function render() {
   $("#udpon").checked = P.udp; $("#udpsw").classList.toggle("on", P.udp); $("#opn").checked = o.pn;
   const from = udpFrom().sort((a, b) => (a[0] === "@") - (b[0] === "@")).map(k => k[0] === "@" ? "UDP of " + k : k).join(", ");
   $("#udpbadge").innerHTML = udpBadge(draftUdp());
-  $("#cmdhint").textContent = cur < 0 ? "Save the profile to get its commands in ②, one per Source." : "The commands are in ②: click a Source's cell for its command and its script.";
+  $("#cmdhint").textContent = cur < 0 ? "Save the profile to get its commands in ②, one per Source." : "Each Source's own command and its script are in ②: click its cell.";
   $("#udpwhy").textContent = !from ? "No UDP port in this profile." : P.udp ? `-sU added for ${from} · needs root` : `Dropped: ${from} and -sU · runs without root with -sT`; $("#tm").innerHTML = [2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === o.T ? "on" : ""}">T${n}</button>`).join("");
   ["mr", "minrate", "hto"].forEach(k => $("#" + k).value = o[k]); Object.values(FLAGS).forEach(k => $("#" + k).checked = o[k]);
   $("#chips").innerHTML = P.ports.map((k, i) => `<span class="pill ${k.startsWith("@") ? "grp" : ""} ${k.startsWith("udp:") ? "udp" : ""}">${esc(k)}<span class="x" data-i="${i}">✕</span></span>`).join("") || `<span class="muted small">none yet</span>`;

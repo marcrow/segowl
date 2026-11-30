@@ -23,3 +23,7 @@ Step 1 "Build the scan" ends with "Commands for Source" (a Source picker and its
 
 - Present since app-navigation 06 (2026-11-04), not added by this branch.
 - Options: keep a preview for one example Source in step 1 (no picker), and move per-Source commands to step 2's rows.
+
+## Comments
+
+2026-11-30, after implementation, the user: keep copying the command in step ①, without the Source picker. Step ① shows the command for any Source (`<source>` placeholder) with ⧉ Copy command; per-Source commands and scripts stay in ②'s drawer.

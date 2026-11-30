@@ -12,6 +12,12 @@ async function api(path, body, raw) {
 }
 // the TCP / TCP+UDP badge of a Scan Profile (admin-ports-udp 03)
 const udpBadge = on => on ? `<span class="badge udp" title="scans UDP too: -sU needs root">TCP+UDP</span>` : `<span class="badge tcp">TCP</span>`;
+// copy text; without the Clipboard API (plain HTTP away from localhost), select `el` for Ctrl+C
+function copyText(text, el) {
+  const select = () => { getSelection().selectAllChildren(el); toast("Selected: press Ctrl+C to copy"); };
+  if (!navigator.clipboard) return select();
+  navigator.clipboard.writeText(text).then(() => toast("Command copied"), select);
+}
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, 3800); }
 function status(text, cls = "") { const s = $("#st"); s.textContent = text; s.className = "status " + cls; }
 // typing in a field or in a table cell being edited: Ctrl+Z, copy, paste and Delete are the browser's there
