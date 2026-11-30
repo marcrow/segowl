@@ -1,6 +1,6 @@
 # Scans page: "Commands for Source" in step 1 overlaps step 2
 
-Status: ready-for-agent
+Status: resolved
 
 Feedback from the user's test of the `report-perf` branch on `mission-lab`, 2026-11-30.
 

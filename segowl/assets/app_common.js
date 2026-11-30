@@ -10,6 +10,8 @@ async function api(path, body, raw) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), {status: r.status, exists: j.exists});
   return j;
 }
+// the TCP / TCP+UDP badge of a Scan Profile (admin-ports-udp 03)
+const udpBadge = on => on ? `<span class="badge udp" title="scans UDP too: -sU needs root">TCP+UDP</span>` : `<span class="badge tcp">TCP</span>`;
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, 3800); }
 function status(text, cls = "") { const s = $("#st"); s.textContent = text; s.className = "status " + cls; }
 // typing in a field or in a table cell being edited: Ctrl+Z, copy, paste and Delete are the browser's there

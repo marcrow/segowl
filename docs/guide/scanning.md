@@ -7,23 +7,26 @@ Machine (**Self**), optionally filtered by [scan targeting](#scan-targeting).
 
 ## Build the scan
 
-**Scans › Build the scan**: pick a Scan Profile of your kit, adjust it for this Mission, and the exact nmap
-command is shown live.
+**Scans › Build the scan**: pick a Scan Profile of your kit from its card (description, port counts and a
+**TCP** or **TCP+UDP** badge), then adjust it for this Mission. The command line above the panels is the whole
+profile.
 
 ![The scan builder](../img/scans.png)
 
 - **Ports**: tick Port Groups, add nmap top ports, or search ports by product, tag or vendor (`veeam`, `oob`,
   `ldap`, `udp:161`…) in the Port Labels and the IANA registry.
-- **Include UDP**: next to the selected ports. On, `-sU` is added for the UDP ports; a badge says when they
-  only come from a Port Group ("UDP via @admin": `admin` holds `udp:161` and `udp:623`). Off, the profile is
-  **TCP only**: every UDP port, named or from a group, and `-sU` are dropped. UDP scans need root, so the
+- **Include UDP**: the large switch under the command line. On, `-sU` is added for the UDP ports and the line
+  under it names where they come from (`udp:137`, or "UDP of @admin": `admin` holds `udp:161` and `udp:623`).
+  Off, the profile is **TCP only**: every UDP port, named or from a group, and `-sU` are dropped. The badge
+  changes at once on the card, the switch and the column of step 2. UDP scans need root, so the
   shipped `connect` profile (`-sT`, for a Source where you are not root) is TCP only. Keep UDP to a short list:
   each UDP port is slow to conclude.
 - **Options**: each nmap option explained (SYN or connect, `-Pn`, timing, retries, rates, `-sV`, NSE scripts).
-- **Commands for Source**: targets come from the inventory, minus the Source's Machine. With targeting, only
-  the matching subset.
 
-Then download **one script per Source** and run it there.
+Then, in step 2, click a Source's cell: a drawer shows its command, its targets (the inventory minus the
+Source's Machine; with targeting, only the matching subset), **⬇ Script**, **Copy command** and **Add files…**.
+Download **one script per Source** and run it there. A profile modified in step 1 shows its draft command but
+no script until you save it.
 
 ## Scan targeting
 

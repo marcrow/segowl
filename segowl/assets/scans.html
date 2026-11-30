@@ -6,12 +6,14 @@ and drop the results on its row.</p>
 <div class="card" id="build"><div class="stephead"><span class="stepn">1</span><b>Build the scan</b>
   <span class="small muted">from a profile of the kit · <a href="/kit/profiles">all profiles</a></span>
   <span style="margin-left:auto"></span><span class="status" id="st">Loading…</span></div>
-<p class="sub" style="margin-top:6px">The command line is the whole profile: type in it to add ports, top ports, options
-or NSE scripts, ✕ to remove; it stays in sync with the panels below. Targets come from the inventory, narrowed by the
-Targeting section below; the commands are computed for the Source you pick. Changes stay a draft until you save them.</p>
-<div class="toolbar"><select id="pf"></select><span class="small" id="pdesc" style="max-width:720px"></span></div>
+<p class="sub" style="margin-top:6px">Pick a profile. The command line is the whole profile: type in it to add ports, top ports,
+options or NSE scripts, ✕ to remove; it stays in sync with the panels below. Targets come from the inventory, narrowed by
+the Targeting section below. Changes stay a draft until you save them.</p>
+<div class="pcards" id="pcards"></div>
 <div id="modbar"></div>
-<div class="palette" style="margin-bottom:14px"><div class="tokenline" id="tl"></div><div class="drop" id="pd" hidden></div></div>
+<div class="palette" style="margin-bottom:10px"><div class="tokenline" id="tl"></div><div class="drop" id="pd" hidden></div></div>
+<label class="udpsw" id="udpsw" title="Off: every UDP port, named or from a Port Group, and -sU are dropped"><input type="checkbox" id="udpon"><span class="sw"></span>
+  <span><b>Include UDP</b> <span id="udpbadge"></span><span class="small muted" id="udpwhy" style="display:block"></span></span></label>
 <div class="layout" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
   <div class="card"><b>Ports</b>
     <div class="opt"><label class="t">Port Groups</label><div id="grps"></div>
@@ -23,12 +25,10 @@ Targeting section below; the commands are computed for the Source you pick. Chan
     <div id="lfbox"></div><div class="results" id="res"><div class="res muted">Port Labels (alternate ports included, e.g. ssh → 2222) and
       the IANA registry. <span class="kbd">↑↓</span> <span class="kbd">Enter</span> to add.</div></div>
     <div style="margin-top:10px"><b class="small">Selected</b> <span class="small muted" id="cnt"></span>
-      <label class="small" style="margin-left:12px" title="Off: every UDP port, named or from a Port Group, and -sU are dropped"><input type="checkbox" id="udpon"> <b>Include UDP</b></label>
-      <span id="udpvia"></span><div id="chips" style="margin-top:4px"></div></div>
+      <div id="chips" style="margin-top:4px"></div></div>
   </div>
   <div class="card"><b>Options</b>
     <div class="opt"><label class="t">TCP scan</label><div class="seg" id="tcp"></div><div class="h" id="tcph"></div></div>
-    <div class="opt"><label class="t">UDP scan</label><div class="small" id="udph"></div></div>
     <div class="opt"><label class="t">Host discovery</label><label><input type="checkbox" id="opn"> -Pn skip discovery, port-scan every target</label>
       <div class="h">Recommended: without it, hosts dropping ping are reported BLOCKED and never port-scanned.</div></div>
     <div class="opt"><label class="t">Timing</label><div class="seg" id="tm"></div><div class="h">T4 inside a LAN; T2 for fragile OT/legacy. T3 is nmap's default.</div></div>
@@ -46,8 +46,6 @@ Targeting section below; the commands are computed for the Source you pick. Chan
       placeholder="search any nmap option: rate, timeout, ttl, mtu…" style="width:100%"><div class="drop" id="od" hidden></div></div></div>
     <div id="extra"></div>
     <div id="warns"></div>
-    <div class="small" style="margin-top:8px"><b>Commands for Source</b> <select id="src"></select> <span class="muted" id="tcount"></span></div>
-    <div id="cmd"></div>
   </div>
 </div>
 <!-- Targeting: per-profile zone/tag filter, saved with the profile -->
@@ -67,12 +65,13 @@ Targeting section below; the commands are computed for the Source you pick. Chan
   <div class="tgt-row"><span class="lbl">Tags</span><div class="tgt-checks" id="tgt-tags"></div></div>
   <div class="tgt-count" id="tgt-count"></div>
 </div>
+<p class="small muted" style="margin:10px 0 0">The commands are in ②: click a Source's cell for its command and its script.</p>
 </div>
 <div class="card"><div class="stephead"><span class="stepn">2</span><b>Run it from each Source</b>
   <span class="small muted">one row per Source (a folder <code>scans/&lt;ip&gt;/</code>), one column per Scan Profile</span></div>
-<p class="sub" style="margin-top:6px">A cell turns ✓ when the Scan it expects is in the folder. <b>Script</b> downloads
-the script to run on that Source. Add its results with <b>Add files…</b> or by dropping nmap files (.xml, .gnmap, .nmap)
-on the row. Excluding a Scan moves it to <code>excluded/</code>: it is kept, not read.</p>
+<p class="sub" style="margin-top:6px">A cell turns ✓ when the Scan it expects is in the folder. Click a cell for the
+command and the script to run on that Source, and to add its results; or drop nmap files (.xml, .gnmap, .nmap) on the
+row. Excluding a Scan moves it to <code>excluded/</code>: it is kept, not read.</p>
 <div id="sline"></div>
 <div class="toolbar">
   <input type="search" id="cand" list="candl" autocomplete="off" placeholder="Add a Source: type an IP, a name or a Zone" style="min-width:300px">

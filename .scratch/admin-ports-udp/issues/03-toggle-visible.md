@@ -1,6 +1,6 @@
 # Include UDP: a more visible toggle
 
-Status: ready-for-agent
+Status: resolved
 
 Feedback from the user's test of the `report-perf` branch on `mission-lab`, 2026-11-30.
 

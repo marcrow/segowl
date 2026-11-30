@@ -607,12 +607,59 @@ def test_a_tcp_only_profile_drops_every_udp_port_and_sU(mission):
     script = mission.script("172.31.250.1", "t")
     assert "-sU" not in script and "U:" not in script and "T:22" in script
     assert mission.preview({**tcp_only, "src": "172.31.250.1"})["counts"]["udp"] == 0
-    assert mission.preview({**tcp_only, "ports": "top:100,@admin"})["udp_via"] == ["admin"]
     warns = mission.preview({**tcp_only, "udp": True, "options": "-sT"})["warnings"]
     assert any("UDP does" in w for w in warns)
-    assert (
-        mission.preview({**tcp_only, "udp": True, "ports": "@admin,udp:53"})["udp_via"] == []
-    )  # explicit UDP
+
+
+def test_the_builder_previews_without_a_source(mission):
+    """Step 1 of the Scans page picks no Source (scans-steps): counts and warnings cover all the inventory."""
+    r = mission.preview(
+        {"name": "t", "ports": "@admin", "options": "-sS -Pn", "targeting": {"tags": ["nope"]}}
+    )
+    assert r["counts"]["targets"] == 0 and r["counts"]["udp"] == 2
+    assert "Targeting yields 0 targets: check the zone/tag selection." in r["warnings"]
+
+
+def test_each_profile_says_whether_it_scans_udp(mission):
+    """The TCP / TCP+UDP badge (admin-ports-udp 03): UDP from a named port or a Port Group."""
+    mission.save_profiles(
+        {
+            "fp": "",
+            "profiles": [
+                {"name": "mixed", "ports": "@admin,22", "options": "-sS -Pn"},
+                {"name": "off", "ports": "@admin,udp:53", "options": "-sT -Pn", "udp": False},
+                {"name": "tcp", "ports": "22,80", "options": "-sS -Pn"},
+            ],
+        }
+    )
+    udp = {p["name"]: p["counts"]["udp"] for p in mission.profiles()["profiles"]}
+    assert udp == {"mixed": 2, "off": 0, "tcp": 0}  # @admin: udp:161, udp:623
+    assert {p["name"]: p["counts"]["udp"] for p in mission.scans()["profiles"]} == udp
+    assert "admin" in mission.profiles()["udp_groups"] and "web" not in mission.profiles()["udp_groups"]
+
+
+def test_a_source_cell_shows_the_commands_of_its_script(mission):
+    """Step 2's drawer (scans-steps): its saved commands for that Source, targets as in its script."""
+    mission.save_profiles(
+        {
+            "fp": "",
+            "profiles": [
+                {
+                    "name": "data",
+                    "ports": "top:100,@admin",
+                    "options": "-sS -Pn",
+                    "targeting": {"zones": ["data"], "tags": [], "combine": "or"},
+                }
+            ],
+        }
+    )
+    got = mission.command("172.31.250.1", "data")
+    script = mission.script("172.31.250.1", "data")
+    assert [c["cmd"] for c in got["commands"]] == [x for x in script.splitlines() if x.startswith("nmap ")]
+    assert [c["label"] for c in got["commands"]] == ["nmap top 100 ports", "explicit ports"]
+    assert got["targets"] == 2  # the data Zone only: db-01, ghost-01
+    with pytest.raises(ValueError):
+        mission.command("172.31.250.1", "nope")
 
 
 def test_shipped_connect_profile_is_tcp_only_and_broad_keeps_udp():

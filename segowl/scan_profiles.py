@@ -99,14 +99,6 @@ def split_ports(p: Profile, groups: PortGroups) -> tuple[int, PortSet]:
     return top, explicit
 
 
-def udp_via(p: Profile, groups: PortGroups) -> list[str]:
-    """The Port Groups that bring UDP into a profile naming no UDP port itself ("UDP via @admin")."""
-    tokens = [t.strip() for t in p.ports.split(",")]
-    if any(t.lower().startswith("udp:") for t in tokens):
-        return []
-    return [t[1:] for t in tokens if t.startswith("@") and groups.get(t[1:], {}).get("udp")]
-
-
 def validate(p: Profile, groups: PortGroups) -> list[str]:
     errors = []
     if not NAME_RE.match(p.name):

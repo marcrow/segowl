@@ -49,6 +49,7 @@ function optStr(o) {
     ...o.extra.map(e => e.f + (e.v ? " " + e.v : ""))].filter(Boolean).join(" ");
 }
 const portList = s => s.split(",").map(x => x.trim()).filter(Boolean);
+const cntText = c => c ? `${c.top ? "top " + c.top + " + " : ""}${c.tcp} TCP${c.udp ? " · " + c.udp + " UDP" : ""}` : "";
 
 let D = null, cur = 0, P = null, o = null, saved = null, mode = null, saving = false;
 let tgt = {zones: [], tags: [], combine: "or"};  // current targeting state
@@ -68,6 +69,10 @@ function tgtIsAll() {
   return !tgt.tags.length && tgt.zones.length === allZones.length && allZones.every(z => tgt.zones.includes(z));
 }
 const draft = () => ({name: saved.name, ports: P.ports.join(","), options: optStr(o), udp: P.udp, targeting: tgtIsAll() ? undefined : tgt});
+const previewBody = () => ({...draft(), targeting: (tgt.zones.length || tgt.tags.length) ? tgt : undefined});
+// what brings UDP into the draft, Include UDP on or off: named udp: ports and Port Groups holding UDP (top ports are TCP)
+const udpFrom = () => P.ports.filter(k => /^udp:/i.test(k) || (k[0] === "@" && D.udp_groups.includes(k.slice(1))));
+const draftUdp = () => P.udp && udpFrom().length > 0;
 function savedTgtNorm() {
   const st = saved.targeting || {};
   const allZones = D.inventory_zones || [];
@@ -92,8 +97,8 @@ window.addEventListener("beforeunload", e => { if (modified()) { e.preventDefaul
 // ---- the "modified" bar: save as a new version, update the profile, or discard
 function drawMod() {
   const mod = modified(), c = changes(), name = saved.name;
-  window.SegDraft = {name: cur >= 0 ? name : "", modified: mod}; window.dispatchEvent(new Event("draftchange"));
-  $("#pf").disabled = mod; $("#pf").title = mod ? "Save or discard the changes first" : "";
+  window.SegDraft = {name: cur >= 0 ? name : "", modified: mod, tcpudp: draftUdp(), body: previewBody()}; window.dispatchEvent(new Event("draftchange"));
+  $("#pcards").classList.toggle("locked", mod);
   if (!mod) { $("#modbar").innerHTML = ""; return; }
   const pills = cur < 0 ? `<b>New profile</b> <span class="small muted">not in the kit yet</span>` : `<b>Modified from ${esc(name)}</b> ${c.add.map(x => `<span class="pill" style="background:#e6f7ec">+ ${esc(x)}</span>`).join("")}${c.rem.map(x => `<span class="pill" style="background:#fde8e8;text-decoration:line-through">${esc(x)}</span>`).join("")}${c.opts ? `<span class="pill" style="background:#fff3d6">options: ${esc(optStr(o))}</span>` : ""}${c.udp ? `<span class="pill udp">${P.udp ? "UDP on" : "TCP only"}</span>` : ""}${c.tgt ? `<span class="pill" style="background:#d8f6ff">targeting</span>` : ""}`;
   const descr = cur < 0 ? "" : `Variant of ${name}: ${[...c.add.map(x => "+" + x), ...c.rem.map(x => "−" + x), ...(c.opts ? ["options changed"] : []), ...(c.udp ? [P.udp ? "UDP on" : "TCP only"] : [])].join(" ")}`;
@@ -130,22 +135,21 @@ function drawMod() {
 // ---------------------------------------------------------------- preview (server)
 const preview = debounce(async () => {
   if (!P) return;
-  const r = await api("/api/profiles/preview", {...draft(), targeting: (tgt.zones.length || tgt.tags.length) ? tgt : undefined, src: $("#src").value}).catch(e => ({errors: [e.message], commands: [], warnings: []}));
+  const r = await api("/api/profiles/preview", previewBody()).catch(e => ({errors: [e.message], warnings: []}));
   $("#warns").innerHTML = r.errors.map(e => `<div class="err">${esc(e)}</div>`).join("") + r.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join("");
-  $("#cmd").innerHTML = r.commands.map((c, i) => `<div class="small muted" style="margin-top:6px">${r.commands.length > 1 ? `Scan ${i + 1}/${r.commands.length} · ` : ""}${esc(c.label)}${r.commands.length > 1 && i === 0 ? " — nmap would intersect --top-ports with -p, so they run separately; SegOWL merges both into the Source View" : ""}</div><pre class="cmd">${esc(c.cmd)}</pre>`).join("");
   const c = r.counts || {};
-  $("#cnt").textContent = c.targets !== undefined ? `${c.top ? "top " + c.top + " + " : ""}${c.tcp} TCP · ${c.udp} UDP` : "";
-  $("#tcount").textContent = c.targets !== undefined ? `${c.targets} targets${c.filtered ? " (filtered)" : " (inventory minus Self)"}` : "";
+  $("#cnt").textContent = cntText(c.targets !== undefined && c);
+  if ($("#pc-cnt") && c.targets !== undefined) $("#pc-cnt").textContent = cntText(c);
   if ($("#tgt-count")) $("#tgt-count").innerHTML = c.filtered ? `<span class="n active">${c.machines}</span> Machines · <span class="n active">${c.targets}</span> Interfaces` : "";
-  const via = (r.udp_via || []).map(g => "@" + g).join(", ");
-  $("#udpvia").innerHTML = via ? `<span class="pill udp" title="No UDP port is named: it comes from the Port Group">${P.udp ? "UDP via" : "UDP of"} ${esc(via)}${P.udp ? "" : " dropped"}</span>` : "";
-  $("#udph").innerHTML = !P.udp ? `TCP only: every UDP port and -sU dropped, so no root needed for -sT` : c.udp ? `-sU added automatically for the <b>${c.udp}</b> UDP port(s) (needs root)` : `<span class="muted">no UDP port selected</span>`;
 }, 250);
 
 // ---------------------------------------------------------------- rendering
+// profile cards (scans-steps): the edited one shows the draft's badge; its port counts follow the preview
 function refreshList() {
-  $("#pf").innerHTML = D.profiles.map((p, i) => `<option value="${i}" ${i === cur ? "selected" : ""}>${esc(p.name)}</option>`).join("") + (cur < 0 ? `<option value="-1" selected>${esc(saved.name)} (new)</option>` : "");
-  $("#pdesc").innerHTML = saved.description ? esc(saved.description) : `<span class="muted">No description yet: <a href="/kit/profiles">Auditor Kit › Scan Profiles</a>.</span>`;
+  const card = (p, i) => { const on = i === cur;
+    return `<button class="pcard ${on ? "on" : ""}" data-i="${i}"><span class="ph"><b>${esc(p.name)}</b>${i < 0 ? ` <span class="small muted">new</span>` : ""}${udpBadge(on ? draftUdp() : p.counts.udp > 0)}</span>
+      <span class="d">${p.description ? esc(p.description) : `<i>no description yet</i>`}</span><span class="d" ${on ? `id="pc-cnt"` : ""}>${cntText(p.counts)}</span></button>`; };
+  $("#pcards").innerHTML = D.profiles.map(card).join("") + (cur < 0 ? card(saved, -1) : "");
 }
 function render() {
   refreshList();
@@ -155,7 +159,10 @@ function render() {
   $("#topc").value = ["none", "100", "1000", "5000"].includes(top) ? "" : top;
   $("#tcp").innerHTML = TCP.map(([f, l]) => `<button data-f="${f}" class="${f === o.tcp ? "on" : ""}">${l} <span class="muted">${f}</span></button>`).join("");
   $("#tcph").textContent = TCP.find(x => x[0] === o.tcp)[2];
-  $("#udpon").checked = P.udp; $("#opn").checked = o.pn; $("#tm").innerHTML = [2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === o.T ? "on" : ""}">T${n}</button>`).join("");
+  $("#udpon").checked = P.udp; $("#udpsw").classList.toggle("on", P.udp); $("#opn").checked = o.pn;
+  const from = udpFrom().sort((a, b) => (a[0] === "@") - (b[0] === "@")).map(k => k[0] === "@" ? "UDP of " + k : k).join(", ");
+  $("#udpbadge").innerHTML = udpBadge(draftUdp());
+  $("#udpwhy").textContent = !from ? "No UDP port in this profile." : P.udp ? `-sU added for ${from} · needs root` : `Dropped: ${from} and -sU · runs without root with -sT`; $("#tm").innerHTML = [2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === o.T ? "on" : ""}">T${n}</button>`).join("");
   ["mr", "minrate", "hto"].forEach(k => $("#" + k).value = o[k]); Object.values(FLAGS).forEach(k => $("#" + k).checked = o[k]);
   $("#chips").innerHTML = P.ports.map((k, i) => `<span class="pill ${k.startsWith("@") ? "grp" : ""} ${k.startsWith("udp:") ? "udp" : ""}">${esc(k)}<span class="x" data-i="${i}">✕</span></span>`).join("") || `<span class="muted small">none yet</span>`;
   $("#schips").innerHTML = o.scripts.map((s, i) => `<span class="pill">${esc(s)}<span class="x" data-i="${i}">✕</span></span>`).join("");
@@ -238,7 +245,11 @@ function dropList(inp, drop, list, pick) {
 }
 
 function wire() {
-  $("#pf").onchange = e => { load(+e.target.value); history.replaceState(null, "", "?profile=" + encodeURIComponent(saved.name)); };
+  $("#pcards").onclick = e => {
+    const b = e.target.closest(".pcard"); if (!b || +b.dataset.i === cur) return;
+    if (modified()) { toast("Save or discard the changes first"); return; }
+    load(+b.dataset.i); history.replaceState(null, "", "?profile=" + encodeURIComponent(saved.name));
+  };
   $("#grps").onchange = e => { const k = "@" + e.target.dataset.g; set(() => P.ports = e.target.checked ? [...P.ports, k] : P.ports.filter(x => x !== k)); };
   const setTop = v => set(() => { P.ports = P.ports.filter(x => !x.startsWith("top:")); if (v && v !== "none") P.ports.unshift("top:" + v); });
   $("#top").onclick = e => { const b = e.target.closest("button"); if (b) setTop(b.dataset.v); };
@@ -264,7 +275,6 @@ function wire() {
     ...(q.startsWith("-") && !MORE.some(x => x.f === q) && !D.denied[q] ? [{f: q, h: "add as a custom option"}] : [])], x => o.extra.push({f: x.f, v: ""}));
   dropList($("#sq"), $("#sd"), q => [...NSE.filter(([n, , h]) => n.includes(q) || h.toLowerCase().includes(q)).map(([f, cat, h]) => ({f, cat, h})),
     ...(q && !NSE.some(([n]) => n === q) ? [{f: q, h: "add this script name as typed"}] : [])], x => { if (!o.scripts.includes(x.f)) o.scripts.push(x.f); });
-  $("#src").onchange = preview;
 }
 
 // ---------------------------------------------------------------- targeting (per-profile zone/tag filter)
@@ -307,7 +317,6 @@ if ($("#tgt-combine")) $("#tgt-combine").onclick = e => {
 
 (async () => {
   try { D = await api("/api/profiles"); } catch (e) { status("Cannot load: " + e.message, "err"); return; }
-  $("#src").innerHTML = D.sources.map(s => `<option>${esc(s)}</option>`).join("") || `<option value="">no Source yet</option>`;
   const q = new URLSearchParams(location.search), i = D.profiles.findIndex(p => p.name === q.get("profile"));
   wire(); load(q.has("new") || !D.profiles.length ? -1 : Math.max(i, 0)); status("Loaded", "ok");
   if (q.has("profile") || q.has("new")) $("#build").scrollIntoView();

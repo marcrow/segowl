@@ -462,20 +462,34 @@ class Mission:
         dt = self._derived_tags()
         derived_tags = {t for ts in dt.values() for t in ts}
         all_tags = sorted(manual_tags | derived_tags)
+        sets, specs = self.groups()
         return {
             "fp": fingerprint(self.file("scan_profiles.csv")),
             "tfp": fingerprint(self.file("scan_targeting.csv")),
             "profiles": [
-                {**vars(p), "imported": self.imported(p), "targeting": tgt.get(p.name, {})}
+                {
+                    **vars(p),
+                    "imported": self.imported(p),
+                    "targeting": tgt.get(p.name, {}),
+                    "counts": self._counts(p, sets),
+                }
                 for p in sp.read_profiles(self.text("scan_profiles.csv"))
             ],
-            "groups": self.groups()[1],
+            "groups": specs,
+            "udp_groups": sorted(g for g, s in sets.items() if s.get("udp")),
             "denied": sp.DENIED,
-            "sources": self.source_ips() or [r["ip"] for r in self.rows()[:1]],
             "inventory_zones": zones,
             "inventory_tags": all_tags,
             "derived_tags": sorted(derived_tags),
         }
+
+    @staticmethod
+    def _counts(p: sp.Profile, sets) -> dict[str, int]:
+        """Ports per protocol (udp > 0: the TCP+UDP badge); a profile that no longer parses counts nothing."""
+        try:
+            return sp.counts(p, sets)
+        except ValueError:
+            return {"top": 0, "tcp": 0, "udp": 0}
 
     def imported(self, p: sp.Profile) -> int:
         """How many Sources already hold at least one Scan of this profile (Scans are tracked by name)."""
@@ -536,7 +550,7 @@ class Mission:
         errors = sp.validate(p, sets)
         src = str(data.get("src") or "")
         if errors:
-            return {"errors": errors, "commands": [], "counts": {}, "warnings": [], "udp_via": []}
+            return {"errors": errors, "commands": [], "counts": {}, "warnings": []}
         t = data.get("targeting") or {}
         zones = t.get("zones") or None
         tags = t.get("tags") or None
@@ -553,9 +567,10 @@ class Mission:
                 "Without -Pn, hosts that drop discovery are reported BLOCKED and never port-scanned."
             )
         if (zones or tags) and not targets:
-            warnings.append("Targeting yields 0 targets for this Source: check the zone/tag selection.")
+            where = " for this Source" if src else ""
+            warnings.append(f"Targeting yields 0 targets{where}: check the zone/tag selection.")
         if c["udp"] and "-sT" in p.options.split():
-            warnings.append("-sT needs no root, UDP does: untick Include UDP to scan without root.")
+            warnings.append("-sT needs no root, UDP does: turn Include UDP off to scan without root.")
         if c["udp"] > 50:
             warnings.append(
                 f"{c['udp']} UDP ports × {len(targets)} targets: expect hours. Keep UDP to a short list."
@@ -572,7 +587,6 @@ class Mission:
                 "filtered": bool(zones or tags),
             },
             "warnings": warnings,
-            "udp_via": sp.udp_via(p, sets),
         }
 
     # ---- Flow Policy
@@ -1098,7 +1112,7 @@ class Mission:
                 }
             )
         profiles = [
-            {"name": p.name, "expected": sp.expected_files(p, sets)}
+            {"name": p.name, "expected": sp.expected_files(p, sets), "counts": self._counts(p, sets)}
             for p in sp.read_profiles(self.text("scan_profiles.csv"))
         ]
         candidates = [
@@ -1196,16 +1210,28 @@ class Mission:
         tags = t.get("tags") or None
         return zones, tags, t.get("combine", "or")
 
-    def script(self, src: str, profile: str) -> str:
+    def _saved_scan(self, src: str, profile: str) -> tuple[sp.Profile, list[str]]:
+        """A saved profile and its targets from this Source (its Targeting applied)."""
         p = next((p for p in sp.read_profiles(self.text("scan_profiles.csv")) if p.name == profile), None)
         if p is None:
             raise ValueError(f"no Scan Profile {profile}")
         self.source_dir(src)
+        return p, self.targets(src, *self._profile_targeting(profile))
+
+    def script(self, src: str, profile: str) -> str:
+        p, tgts = self._saved_scan(src, profile)
         r = next((r for r in self.rows() if r["ip"] == src), {})
         label = f"{src} ({r['name']})" if r.get("name") else src
-        zones, tags, combine = self._profile_targeting(profile)
-        tgts = self.targets(src, zones, tags, combine)
         return sp.script(p, self.groups()[0], self.path.name, src, label, tgts)
+
+    def command(self, src: str, profile: str) -> dict:
+        """What a Source's cell shows on the Scans page: the commands of its script and how many targets."""
+        p, tgts = self._saved_scan(src, profile)
+        cmds = sp.commands(p, self.groups()[0], f"scans/{src}", f"targets/{src}-{p.name}.txt")
+        return {
+            "commands": [{"label": label, "cmd": shlex.join(argv)} for label, _, argv in cmds],
+            "targets": len(tgts),
+        }
 
     def scripts_zip(self, profile: str) -> bytes:
         zones, tags, combine = self._profile_targeting(profile)
@@ -1531,6 +1557,9 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                 "/api/ports": lambda: self._json(search(q.get("q", [""])[0])),
                 "/api/scans": lambda: self._json(mission.scans()),
                 "/api/scan-names": lambda: self._json(mission.scan_names()),
+                "/api/scans/command": lambda: self._json(
+                    mission.command(q.get("src", [""])[0], q.get("profile", [""])[0])
+                ),
                 "/api/script": lambda: self._download(
                     f"segowl-{q.get('src', [''])[0]}-{q.get('profile', [''])[0]}.sh",
                     mission.script(q.get("src", [""])[0], q.get("profile", [""])[0]).encode(),

@@ -185,6 +185,25 @@ nav{position:relative;align-items:stretch}.dd{position:relative;display:flex}
 .stephead{display:flex;align-items:center;gap:10px}.stepn{width:24px;height:24px;border-radius:50%;background:var(--amber);color:var(--navy);font-weight:700;display:inline-flex;align-items:center;justify-content:center;font-size:13px}
 .modbar{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;background:#fffaf0;border:1px solid #f3d27a;border-left:4px solid var(--amber);border-radius:8px;padding:8px 12px;margin:8px 0 12px;font-size:13px}
 .modbar .pill{font-size:11.5px}.pdesc{cursor:text;font-size:12.5px;line-height:1.45}.pdesc:hover{background:#f6fbff}
+/* Scans page (scans-steps, admin-ports-udp 03): profile cards, TCP / TCP+UDP badge, Include UDP switch, the Source drawer */
+.badge.tcp{background:#e3f0ff;color:#0b3c75;font-weight:700}.badge.udp{background:#fff0d6;color:#7a4a00;font-weight:700;box-shadow:inset 0 0 0 1px #f3c86a}
+.pcards{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.pcard{font:inherit;text-align:left;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;cursor:pointer;width:240px;display:flex;flex-direction:column;gap:3px}
+.pcard:hover{border-color:var(--cyan2)}.pcard.on{border-color:var(--navy);box-shadow:inset 0 -3px 0 var(--amber)}
+.pcard .ph{display:flex;gap:6px;align-items:center}.pcard .ph .badge{margin-left:auto}.pcard .d{font-size:11.5px;color:var(--slate)}
+.pcards.locked .pcard:not(.on){opacity:.55;cursor:not-allowed}
+.udpsw{display:flex;gap:14px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:10px 16px;background:#fff;cursor:pointer;max-width:620px;margin-bottom:14px}
+.udpsw.on{border-color:#f3c86a;background:#fffaf0}
+.udpsw input{position:absolute;opacity:0;pointer-events:none}
+.udpsw .sw{width:46px;height:26px;border-radius:999px;background:#c3cad6;position:relative;flex:none;transition:.15s}
+.udpsw .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.udpsw.on .sw{background:var(--amber)}.udpsw.on .sw::after{left:23px}.udpsw input:focus-visible+.sw{outline:2px solid var(--cyan);outline-offset:2px}
+table.grid td .cellbtn{font:inherit;color:inherit;background:none;border:0;cursor:pointer;width:100%;padding:2px 4px;border-radius:6px}
+table.grid td .cellbtn:hover{background:rgba(0,200,255,.12)}
+.mback.side{justify-content:flex-end;align-items:stretch}
+.drawer{background:#fff;width:min(560px,100vw);padding:18px 20px;overflow:auto;box-shadow:-10px 0 30px rgba(11,31,51,.2);transform:translateX(24px);transition:transform .18s;position:relative}
+.mback.vis .drawer{transform:none}.drawer h3{margin:0 34px 2px 0;font-size:16px}
+.drawer .x{position:absolute;right:12px;top:12px}.drawer .toolbar{margin-top:12px}
 #build .layout .card{border-color:#e6edf5}
 /* Overview: checklist */
 .steps{width:100%;border-collapse:collapse}
