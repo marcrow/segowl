@@ -1,0 +1,365 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test feedback · PROTOTYPE · SegOWL</title>
+<!-- PROTOTYPE (throwaway, test-feedback ticket 01). Three screens from the user's test of report-perf (2026-11-30),
+     ?screen=queries|inventory|scans, each with three variants ?variant=A|B|C (floating bottom bar, ← →).
+     queries:   where the Sources sit in the Saved Queries diagram (saved-query 06).
+     inventory: right-click = a list of actions, then the action; a findable Zone rename (inventory-context-menu).
+     scans:     "Commands for Source" in step 1 vs step 2; a visible Include UDP toggle and TCP / TCP+UDP badges
+                (scans-steps, admin-ports-udp 03).
+     Standalone: opens from file://, borrows the app's CSS, helpers and Cytoscape; mission-lab-like data in memory,
+     nothing is saved. -->
+<link rel="icon" href="../../segowl/assets/logo.svg"><link rel="stylesheet" href="../../segowl/assets/app.css">
+<script src="../../segowl/assets/app_common.js"></script><script src="../../segowl/assets/cytoscape.min.js"></script>
+<style>
+main{padding:14px 18px;max-width:1400px}
+nav a.on{background:rgba(255,255,255,.14);border-radius:6px}
+.protobar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:500;display:flex;gap:10px;align-items:center;
+  background:#111;color:#fff;border-radius:999px;padding:6px 10px;font-size:12.5px;box-shadow:0 8px 26px rgba(0,0,0,.45);border:2px dashed #ff4fd8}
+.protobar button,.protobar select{background:#333;color:#fff;border:1px solid #555;border-radius:999px;padding:3px 10px;cursor:pointer;font-size:12.5px}
+.protobar b{min-width:330px;text-align:center}.protobar .tag{color:#ff4fd8;font-weight:700;letter-spacing:.08em}
+.q{font:13.5px ui-monospace,monospace;padding:8px 10px;width:100%;background:#fff;border:1px solid var(--line);border-radius:8px}
+.srcs{display:flex;gap:6px;align-items:center;margin:10px 0 8px;flex-wrap:wrap;font-size:12.5px}
+.chip{border:1.5px solid #c3cad6;background:#fff;border-radius:8px;padding:3px 10px;font-size:12.5px;cursor:pointer}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}.chip .muted{font-size:11px}.chip.on .muted{color:#9fb3c8}
+.cyw{position:relative;background:#fff;border:1px solid var(--line);border-radius:10px;height:640px}.cyw .cy{position:absolute;inset:0}
+.cyw .tools{position:absolute;right:8px;top:8px;z-index:5;display:flex;gap:4px;align-items:center;font-size:12px}
+.why{font-size:12.5px;color:#33415c;background:#f6fbff;border:1px solid #d6e9f7;border-radius:8px;padding:8px 12px;margin:8px 0}
+/* inventory */
+.inv{display:grid;grid-template-columns:240px minmax(0,1fr);gap:14px;align-items:start}
+.zlist li .act{margin-left:4px;opacity:0;border:0;background:none;cursor:pointer;font-size:13px;color:var(--slate);border-radius:4px;padding:0 4px}
+.zlist li:hover .act,.zlist li .act.vis{opacity:1}.zlist li .act:hover{background:#dfe6ef;color:var(--navy)}
+table.t{width:100%;border-collapse:collapse;background:#fff;font-size:12.5px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+table.t th{background:#f3f6fa;text-align:left;padding:6px 8px;font-size:12px;color:#33415c}
+table.t td{padding:5px 8px;border-top:1px solid #eef2f6}table.t tr:hover td{background:#f6fbff}table.t tr.sel td{background:#e3f6ff}
+.zh{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-left:5px solid;border-radius:8px;padding:8px 12px;margin-bottom:10px}
+.zh b{font-size:15px}
+.menu{position:fixed;z-index:200;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(11,31,51,.2);min-width:230px;padding:6px;font-size:13px}
+.menu .hd{padding:4px 8px 6px;border-bottom:1px solid #eef2f6;margin-bottom:4px;font-size:12px;color:var(--slate)}
+.menu .hd b{color:var(--navy);font-family:ui-monospace,monospace}
+.menu .it{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer;position:relative}
+.menu .it:hover,.menu .it.open{background:#eefbff}.menu .it .k{margin-left:auto;color:var(--slate);font-size:11px}
+.menu .it .ic{width:16px;text-align:center}.menu .sep{border-top:1px solid #eef2f6;margin:4px 0}
+.menu .it.dng{color:#b3261e}
+.sub{position:fixed;z-index:201}
+.panel input[type=search],.panel input[type=text]{width:100%;margin:4px 0}
+.panel .res{border-radius:6px}.panel .list{max-height:230px;overflow:auto}
+.back{font-size:12px;color:#1565c0;cursor:pointer;padding:2px 8px}.back:hover{text-decoration:underline}
+.tg{display:flex;gap:8px;align-items:center;padding:4px 8px;border-radius:6px;cursor:pointer}.tg:hover{background:#eefbff}
+/* scans */
+.badge2{display:inline-block;border-radius:5px;padding:1px 6px;font-size:11px;font-weight:700;letter-spacing:.02em}
+.b-tcp{background:#e3f0ff;color:#0b3c75}.b-udp{background:#fff0d6;color:#7a4a00;border:1px solid #f3c86a}
+.udpseg{display:inline-flex;border:2px solid var(--navy);border-radius:10px;overflow:hidden}
+.udpseg button{border:0;background:#fff;padding:8px 16px;font-size:13.5px;font-weight:600;cursor:pointer;color:var(--navy)}
+.udpseg button.on{background:var(--navy);color:#fff}.udpseg button+button{border-left:2px solid var(--navy)}
+.switch{display:flex;gap:14px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:12px 16px;background:#fff;cursor:pointer;max-width:560px}
+.switch.on{border-color:#f3c86a;background:#fffaf0}
+.sw{width:46px;height:26px;border-radius:999px;background:#c3cad6;position:relative;flex:none;transition:.15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.switch.on .sw{background:var(--amber)}.switch.on .sw::after{left:23px}
+.pcards{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.pcard{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;cursor:pointer;width:230px}
+.pcard.on{border-color:var(--navy);box-shadow:inset 0 -3px 0 var(--amber)}.pcard .d{font-size:11.5px;color:var(--slate);margin-top:3px}
+.ptabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin:8px 0 10px}
+.ptab{padding:7px 12px;cursor:pointer;border-radius:8px 8px 0 0;font-size:13px;display:flex;gap:6px;align-items:center}
+.ptab.on{background:#fff;border:2px solid var(--line);border-bottom-color:#fff;margin-bottom:-2px;font-weight:600}
+.udpchip{border:1.5px dashed #f3c86a;border-radius:999px;padding:1px 9px;font-weight:700;cursor:pointer;background:#fff;color:#7a4a00}
+.udpchip.off{border-color:#c3cad6;color:var(--slate);text-decoration:line-through;font-weight:400}
+.drawer{position:fixed;right:0;top:0;bottom:0;width:520px;background:#fff;z-index:250;padding:18px;transform:translateX(100%);transition:.2s}
+.drawer.vis{transform:none;box-shadow:-10px 0 30px rgba(11,31,51,.2)}
+table.grid td .cmdbtn{font-size:11.5px}
+tr.cmdrow td{background:#f8fafc}
+td.cmdcell{font:11.5px ui-monospace,monospace;color:#33415c;max-width:520px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:copy}
+</style></head><body>
+<header><img src="../../segowl/assets/logo.svg" alt=""><b>Seg<span style="color:var(--amber)">OWL</span></b>
+  <span class="mission">Mission <b>lab</b> · PROTOTYPE data</span></header>
+<nav id="nav"></nav>
+<main id="app"></main>
+<div id="toast"></div>
+<script>
+const qs = new URLSearchParams(location.search);
+const S = {screen: qs.get("screen") || "queries", variant: (qs.get("variant") || "A").toUpperCase(), edges: qs.get("edges") || "bezier"};
+const SCREENS = {
+  queries: {nav: "Saved Queries", v: {A: "Sources free, no frame (a column of nodes)", B: "Each Source inside its real Zone frame", C: "Sources in Zone frames on the left, targets on the right"}},
+  inventory: {nav: "Inventory & Zones", v: {A: "Menu + flyout sub-menus · ✎ on hover of a Zone", B: "Menu → a dialog per action · ⋯ menu on a Zone", C: "Menu turns into the action (← back) · Zone header bar"}},
+  scans: {nav: "Scans", v: {A: "Example command in ①, per-Source command in ② · TCP | TCP+UDP control", B: "Profile cards with badges, no command in ① · big UDP switch · drawer in ②", C: "Profile tabs with badges, UDP chip in the command · command column in ②"}},
+};
+const ZC = {audit: ["#f7efe9", "#8d6e63"], dmz: ["#f6f5ff", "#7c4dff"], servers: ["#eaf7f8", "#26a0a8"], admin: ["#eff4ff", "#1565c0"], users: ["#f4f0ff", "#5e35b1"]};
+const zc = z => ZC[z] || ["#f3f6fa", "#8a98ab"];
+
+// ================================================================== Saved Queries
+const SRC = [{ip: "10.10.0.10", name: "auditor", zone: "audit"}, {ip: "10.10.0.254", name: "fw-01", zone: "audit"},
+  {ip: "10.20.0.254", name: "fw-01", zone: "dmz"}, {ip: "10.20.0.50", name: "jump-dmz", zone: "dmz"}, {ip: "10.40.0.10", name: "bastion-01", zone: "admin"}];
+const TGT = {users: [["fw-01", "10.50.0.254"]], dmz: [["web-01", "10.20.0.11"], ["fw-01", "10.20.0.254"]],
+  servers: [["backup-01", "10.30.0.70"], ["monitor-01", "10.30.0.60"], ["web-01", "10.30.0.80"], ["fw-01", "10.30.0.254"]],
+  admin: [["backup-01", "10.40.0.70"], ["fw-01", "10.40.0.254"], ["monitor-01", "10.40.0.60"]], audit: [["fw-01", "10.10.0.254"]]};
+const REACH = {"10.10.0.10": ["users", "dmz", "servers", "admin", "audit"], "10.10.0.254": ["users", "dmz", "servers", "admin"],
+  "10.20.0.254": ["users", "servers", "admin"], "10.20.0.50": ["servers", "admin"], "10.40.0.10": ["admin", "servers"]};
+const ports = n => n === "fw-01" ? "22, 443" : n === "web-01" ? "80, 443" : "22";
+const FLOWS = [];
+SRC.forEach(s => REACH[s.ip].forEach(z => TGT[z].forEach(([n, ip]) => { if (ip !== s.ip)
+  FLOWS.push({s: s.ip, t: ip, ports: ports(n), col: s.ip === "10.40.0.10" && z === "admin" ? "#2e9d5b" : "#f29d0b"}); })));
+const on = new Set(SRC.map(s => s.ip));
+let cy;
+function graph(v) {
+  const el = [], ifn = (id, name, ip, zone, parent, x, y, src) => el.push({data: {id, parent, label: `${src ? "▶ " : ""}${name}\n${ip}${src && v !== "B" ? " · " + zone : ""}`, bd: zc(zone)[1], type: "if", src: src ? 1 : 0}, position: {x, y}, classes: src ? "src" : ""});
+  const frame = (id, label, zone) => el.push({data: {id, label, bg: zc(zone)[0], bd: zc(zone)[1], type: "zone"}});
+  const live = SRC.filter(s => on.has(s.ip)), isSrc = ip => live.some(s => s.ip === ip);
+  const tgtCol = (x0, skip) => { let y = 0; Object.entries(TGT).forEach(([z, l]) => { frame("z:" + z, `${z} · ${l.length}`, z);
+    l.forEach(([n, ip]) => { ifn("t:" + ip, n, ip + " · " + ports(n), z, "z:" + z, x0, y); y += 58; }); y += 60; }); };
+  if (v === "A") { live.forEach((s, i) => ifn("s:" + s.ip, s.name, s.ip, s.zone, undefined, 0, 140 + i * 95, true)); tgtCol(620); }
+  if (v === "C") { let y = 60; ["audit", "dmz", "admin"].forEach(z => { const l = live.filter(s => s.zone === z); if (!l.length) return;
+      frame("sz:" + z, `${z} · from`, z); l.forEach(s => { ifn("s:" + s.ip, s.name, s.ip, z, "sz:" + z, 0, y, true); y += 58; }); y += 70; }); tgtCol(620); }
+  if (v === "B") {
+    const at = {audit: [0, 0], dmz: [420, 0], users: [840, 0], admin: [0, 360], servers: [420, 360]};
+    Object.keys(at).forEach(z => { const ips = [...(TGT[z] || []).map(t => t[1]), ...live.filter(s => s.zone === z).map(s => s.ip)];
+      const uniq = [...new Set(ips)]; frame("z:" + z, `${z} · ${uniq.length}`, z);
+      uniq.forEach((ip, i) => { const s = SRC.find(x => x.ip === ip), t = (TGT[z] || []).find(x => x[1] === ip);
+        ifn("t:" + ip, (s || {}).name || t[0], ip + (t ? " · " + ports(t[0]) : ""), z, "z:" + z, at[z][0], at[z][1] + i * 58, isSrc(ip)); }); });
+  }
+  FLOWS.filter(f => on.has(f.s)).forEach((f, i) => el.push({data: {id: "e" + i, source: (v === "B" ? "t:" : "s:") + f.s, target: "t:" + f.t, ports: f.ports, col: f.col, from: f.s}}));
+  return el;
+}
+const STYLE = () => [
+  {selector: "node[type='zone']", style: {shape: "round-rectangle", "background-color": "data(bg)", "border-color": "data(bd)", "border-width": 2, label: "data(label)",
+    "text-valign": "top", "text-halign": "center", "font-size": 12, "font-weight": 700, color: "#0B1F33", padding: 14, "text-margin-y": -4}},
+  {selector: "node[type='if']", style: {shape: "round-rectangle", width: 150, height: 38, "background-color": "#fff", "border-color": "data(bd)", "border-width": 2,
+    label: "data(label)", "text-wrap": "wrap", "font-size": 10, "text-valign": "center", color: "#0B1F33"}},
+  {selector: "node.src", style: {"border-color": "#0B1F33", "border-width": 3, "background-color": "#fff8e6", "font-weight": 700}},
+  {selector: "edge", style: {width: 1.4, "line-color": "data(col)", "target-arrow-color": "data(col)", "target-arrow-shape": "triangle", "arrow-scale": .8,
+    "curve-style": S.edges, "taxi-direction": "horizontal", "font-size": 10,
+    "text-background-color": "#fff", "text-background-opacity": 1, "text-background-padding": 2, "text-border-width": 1, "text-border-color": "data(col)", "text-border-opacity": 1}},
+  {selector: ".faded", style: {opacity: .1}}, {selector: "edge.hl", style: {width: 3, "z-index": 9, "target-label": "data(ports)", "target-text-offset": 30}},
+];
+function queries() {
+  $("#app").innerHTML = `<h2>Saved Queries</h2>
+  <div class="why"><b>Question:</b> where do the Sources sit? Today they share one "Sources" frame and every flow leaves from the same place.
+   Hover a Source to see only its flows (and their ports). Try a few Sources off, and the edge style in the bottom bar.</div>
+  <input class="q" value="port = @admin and cross" readonly>
+  <div class="srcs">Sources: ${SRC.map(s => `<span class="chip ${on.has(s.ip) ? "on" : ""}" data-s="${s.ip}">${s.name} <span class="muted">${s.ip} · ${s.zone}</span></span>`).join("")}</div>
+  <div class="cyw"><div class="tools"><button class="btn sm" id="fit">Fit</button></div><div class="cy" id="cy"></div></div>`;
+  document.querySelectorAll("[data-s]").forEach(c => c.onclick = () => { on.has(c.dataset.s) ? on.delete(c.dataset.s) : on.add(c.dataset.s); queries(); });
+  cy = cytoscape({container: $("#cy"), elements: graph(S.variant), style: STYLE(), layout: {name: "preset", padding: 40}, minZoom: .2, maxZoom: 2.5});
+  const fit = () => { cy.fit(undefined, 40); if (cy.zoom() > 1.2) { cy.zoom(1.2); cy.center(); } }; fit(); $("#fit").onclick = fit;
+  cy.on("mouseover", "node.src", e => { const ip = e.target.id().slice(2); cy.elements().addClass("faded");
+    const es = cy.edges().filter(x => x.data("from") === ip); es.removeClass("faded").addClass("hl"); es.connectedNodes().removeClass("faded"); e.target.removeClass("faded");
+    cy.nodes("[type='zone']").removeClass("faded"); });
+  cy.on("mouseout", "node.src", () => cy.elements().removeClass("faded hl"));
+}
+
+// ================================================================== Inventory
+const ZONES = ["audit", "dmz", "servers", "admin", "users"];
+const TAGS = ["open", "web_server", "windows", "rdp_windows"];
+let ROWS = [["10.10.0.254", "audit", "firewall", "fw-01", "fw", ["open", "web_server"]], ["10.20.0.254", "dmz", "firewall", "fw-01", "fw", ["open", "web_server"]],
+  ["10.10.0.10", "audit", "laptop", "auditor", "auditor", []], ["10.20.0.50", "dmz", "server", "jump-dmz", "jump-dmz", ["open"]],
+  ["10.40.0.10", "admin", "server", "bastion-01", "bastion", ["open", "web_server"]], ["10.20.0.11", "dmz", "server", "web-01", "web", ["open", "web_server"]],
+  ["10.30.0.80", "servers", "server", "web-01", "web", ["open", "web_server"]], ["10.30.0.10", "servers", "server", "ad-01", "ad", ["open", "rdp_windows", "windows"]],
+  ["10.30.0.60", "servers", "server", "monitor-01", "monitor", ["open"]], ["10.40.0.60", "admin", "server", "monitor-01", "monitor", ["open"]],
+  ["10.50.0.101", "users", "workstation", "ws-01", "ws", ["open", "windows"]], ["10.50.0.102", "users", "workstation", "ws-02", "ws-02", ["rdp_windows", "windows"]]]
+  .map(([ip, zone, type, name, machine, tags]) => ({ip, zone, type, name, machine, tags}));
+const MACHINES = [...new Set(ROWS.map(r => r.machine))];
+let filterZone = null, menu = null;
+function closeMenus() { document.querySelectorAll(".menu,.sub").forEach(m => m.remove()); const b = $("#mb"); if (b) b.classList.remove("vis"); document.querySelectorAll("tr.sel").forEach(t => t.classList.remove("sel")); }
+function place(el, x, y) { document.body.append(el); const r = el.getBoundingClientRect();
+  el.style.left = Math.min(x, innerWidth - r.width - 8) + "px"; el.style.top = Math.min(y, innerHeight - r.height - 8) + "px"; }
+// --- the actions, each one a small panel (shared by the three variants: only how you reach them differs)
+function actions(r) {
+  const joined = ROWS.filter(x => x.machine === r.machine).length > 1;
+  return [
+    {ic: "⇆", t: "Join to a Machine…", k: "search", panel: () => panelJoin(r)},
+    joined ? {ic: "⇹", t: `Separate from <b>${esc(r.machine)}</b>`, run: () => { r.machine = r.name; toast(`${r.name} separated from its Machine (different-machines line written)`); }} : null,
+    {ic: "#", t: "Tags…", k: r.tags.length ? r.tags.length + " set" : "", panel: () => panelTags(r)},
+    {ic: "◫", t: "Move to Zone…", k: r.zone, panel: () => panelZone(r)},
+    "sep",
+    {ic: "⧉", t: "Copy IP", k: "Ctrl+C", run: () => toast("Copied " + r.ip)},
+    {ic: "✕", t: "Delete row", dng: 1, run: () => { ROWS = ROWS.filter(x => x !== r); toast("Row deleted (Ctrl+Z to undo)"); }},
+  ].filter(Boolean);
+}
+function panelJoin(r) {
+  const d = document.createElement("div"); d.className = "panel";
+  d.innerHTML = `<div class="small muted">Join <b class="mono">${esc(r.name)}</b> to:</div><input type="search" placeholder="Machine name, IP or Zone"><div class="list"></div>`;
+  const draw = q => d.querySelector(".list").innerHTML = MACHINES.filter(m => m !== r.machine && m.includes(q)).map(m =>
+    `<div class="res" data-m="${m}"><b class="mono">${m}</b><span class="muted small">${ROWS.filter(x => x.machine === m).map(x => x.zone).filter((z, i, a) => a.indexOf(z) === i).join(", ")}</span></div>`).join("");
+  draw(""); d.querySelector("input").oninput = e => draw(e.target.value);
+  d.onclick = e => { const m = e.target.closest("[data-m]"); if (m) { r.machine = m.dataset.m; toast(`${r.name} joined to ${m.dataset.m} (same-machine line written)`); closeMenus(); inventory(); } };
+  setTimeout(() => d.querySelector("input").focus()); return d;
+}
+function panelTags(r) {
+  const d = document.createElement("div"); d.className = "panel";
+  const draw = () => d.innerHTML = `<div class="small muted">Tags of <b class="mono">${esc(r.name)}</b></div>${TAGS.map(t => `<label class="tg"><input type="checkbox" data-t="${t}" ${r.tags.includes(t) ? "checked" : ""}> ${t}</label>`).join("")}
+    <input type="text" placeholder="+ new tag, Enter">`;
+  draw();
+  d.onchange = e => { const t = e.target.dataset.t; if (!t) return; r.tags = e.target.checked ? [...r.tags, t] : r.tags.filter(x => x !== t); inventory(true); };
+  d.onkeydown = e => { if (e.key === "Enter" && e.target.value.trim()) { const t = e.target.value.trim(); TAGS.push(t); r.tags.push(t); draw(); inventory(true); } };
+  return d;
+}
+function panelZone(r) {
+  const d = document.createElement("div"); d.className = "panel";
+  d.innerHTML = `<div class="small muted">Move <b class="mono">${esc(r.ip)}</b> to</div>` + ZONES.map(z => `<div class="res" data-z="${z}"><span class="dot" style="width:10px;height:10px;border-radius:3px;background:${zc(z)[1]}"></span>${z}${z === r.zone ? ' <span class="muted small">current</span>' : ""}</div>`).join("");
+  d.onclick = e => { const z = e.target.closest("[data-z]"); if (z) { r.zone = z.dataset.z; toast(`${r.ip} moved to ${r.zone}`); closeMenus(); inventory(); } };
+  return d;
+}
+function menuEl(r, items) {
+  const m = document.createElement("div"); m.className = "menu";
+  m.innerHTML = `<div class="hd"><b>${esc(r.name)}</b> · ${r.ip} · Machine <b>${esc(r.machine)}</b></div>` + items.map((a, i) => a === "sep" ? `<div class="sep"></div>` :
+    `<div class="it ${a.dng ? "dng" : ""}" data-i="${i}"><span class="ic">${a.ic}</span><span>${a.t}</span><span class="k">${a.k || ""}${a.panel && S.variant === "A" ? " ▸" : a.panel ? " …" : ""}</span></div>`).join("");
+  return m;
+}
+function openRowMenu(r, x, y) {
+  closeMenus(); const items = actions(r), m = menuEl(r, items); place(m, x, y);
+  m.onclick = e => { const it = e.target.closest(".it"); if (!it) return; const a = items[+it.dataset.i];
+    if (a.run) { a.run(); closeMenus(); inventory(); return; }
+    if (S.variant === "A") return; // A: the flyout opens on hover
+    if (S.variant === "B") { closeMenus(); dialog(a.t.replace("…", ""), a.panel()); return; }
+    // C: the menu turns into the action
+    m.innerHTML = `<div class="hd"><span class="back">← Actions</span> <b>${esc(r.name)}</b></div>`; m.append(a.panel());
+    m.querySelector(".back").onclick = ev => { ev.stopPropagation(); openRowMenu(r, x, y); }; };
+  if (S.variant === "A") m.onmouseover = e => { const it = e.target.closest(".it"); if (!it || it.classList.contains("open")) return;
+    document.querySelectorAll(".sub").forEach(s => s.remove()); m.querySelectorAll(".it").forEach(x => x.classList.remove("open"));
+    const a = items[+it.dataset.i]; if (!a.panel) return; it.classList.add("open");
+    const sub = document.createElement("div"); sub.className = "menu sub"; sub.append(a.panel()); const rc = it.getBoundingClientRect(); place(sub, rc.right + 2, rc.top - 6); };
+}
+function dialog(title, body) {
+  let b = $("#mb"); if (!b) { b = document.createElement("div"); b.id = "mb"; b.className = "mback"; document.body.append(b);
+    b.onclick = e => { if (e.target === b) closeMenus(); } }
+  b.innerHTML = `<div class="modal" style="width:min(420px,calc(100vw - 32px))"><div class="top"><h3>${title}</h3><button class="x">✕</button></div><div class="bd"></div><div class="ft"><button class="btn">Close</button></div></div>`;
+  b.querySelector(".bd").append(body); b.querySelector(".x").onclick = b.querySelector(".ft .btn").onclick = closeMenus;
+  requestAnimationFrame(() => b.classList.add("vis"));
+}
+function renameZone(z, li) {
+  const span = li.querySelector(".zn"); span.innerHTML = `<input type="text" value="${z}">`; const i = span.firstChild; i.focus(); i.select();
+  const end = ok => { const v = i.value.trim(); if (ok && v && v !== z) { if (ZONES.includes(v)) { toast(`Refused: Zone ${v} already exists`); inventory(); return; }
+      ZONES[ZONES.indexOf(z)] = v; ROWS.forEach(r => { if (r.zone === z) r.zone = v; }); ZC[v] = ZC[z]; if (filterZone === z) filterZone = v; toast(`Zone ${z} → ${v}: inventory, Flow Policy, Automations, Scan targeting`); } inventory(); };
+  i.onkeydown = e => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; i.onblur = () => end(true);
+}
+function zoneMenu(z, x, y) {
+  closeMenus(); const m = document.createElement("div"); m.className = "menu"; const n = ROWS.filter(r => r.zone === z).length;
+  m.innerHTML = `<div class="hd">Zone <b>${z}</b> · ${n} Interfaces</div><div class="it" data-a="f"><span class="ic">⌕</span>Show only this Zone</div>
+    <div class="it" data-a="r"><span class="ic">✎</span>Rename…<span class="k">everywhere</span></div><div class="it dng" data-a="d" style="${n ? "opacity:.4" : ""}"><span class="ic">✕</span>Delete<span class="k">${n ? "in use" : ""}</span></div>`;
+  place(m, x, y);
+  m.onclick = e => { const a = (e.target.closest(".it") || {}).dataset?.a; if (!a) return; closeMenus();
+    if (a === "f") { filterZone = z; inventory(); } if (a === "r") renameZone(z, document.querySelector(`#zl li[data-z="${z}"]`)); if (a === "d" && !n) toast("(prototype) delete"); };
+}
+function inventory(keepMenu) {
+  if (!keepMenu) closeMenus();
+  const rows = ROWS.filter(r => !filterZone || r.zone === filterZone), v = S.variant;
+  const zl = ZONES.map(z => `<li class="${filterZone === z ? "on" : ""}" data-z="${z}"><span class="dot" style="background:${zc(z)[1]}"></span><span class="zn">${z}</span><span class="n">${ROWS.filter(r => r.zone === z).length}</span>${
+    v === "A" ? `<button class="act" data-ren="${z}" title="Rename everywhere">✎</button>` : v === "B" ? `<button class="act vis" data-zm="${z}" title="Zone actions">⋯</button>` : ""}</li>`).join("");
+  const zh = v === "C" && filterZone ? `<div class="zh" style="border-left-color:${zc(filterZone)[1]}"><b>${filterZone}</b><span class="muted">${rows.length} Interfaces</span>
+     <span style="margin-left:auto"></span><button class="btn sm" id="zren">✎ Rename</button><button class="btn sm" disabled>✕ Delete</button><button class="btn sm" id="zall">All Zones</button></div>` : "";
+  $("#app").innerHTML = `<h2>Inventory</h2>
+  <div class="why"><b>Question:</b> right-click a row: a short list of actions, then the action. And: find how to rename a Zone without being told.</div>
+  <div class="inv"><div class="card"><b>Zones</b><div class="small muted" style="margin:2px 0 6px">${
+    v === "A" ? "Click: show only this Zone · ✎ rename everywhere" : v === "B" ? "Click: show only this Zone · ⋯ Zone actions (also right-click)" : "Click a Zone: its actions appear above the grid"}</div>
+    <ul class="zlist" id="zl"><li class="${filterZone ? "" : "on"}" data-z=""><span class="dot" style="background:#c3cad6"></span>All Zones<span class="n">${ROWS.length}</span></li>${zl}</ul></div>
+  <div>${zh}<table class="t"><thead><tr><th>ip</th><th>zone</th><th>type</th><th>name</th><th>Machine</th><th>tags</th></tr></thead><tbody>${rows.map(r => `<tr data-ip="${r.ip}">
+    <td class="mono">${r.ip}</td><td><span class="zonechip" style="border-color:${zc(r.zone)[1]};color:${zc(r.zone)[1]}">${r.zone}</span></td><td>${r.type}</td><td>${r.name}</td>
+    <td><span class="pill">${r.machine}</span>${ROWS.filter(x => x.machine === r.machine).length > 1 ? ' <span class="small muted">joined</span>' : ""}</td>
+    <td>${r.tags.map(t => `<span class="pill">${t}</span>`).join("")}</td></tr>`).join("")}</tbody></table>
+    <div class="small muted" style="margin-top:6px">Right-click a row for its actions.</div></div></div>`;
+  document.querySelectorAll("#zl li").forEach(li => li.onclick = e => {
+    if (e.target.dataset.ren) { e.stopPropagation(); renameZone(e.target.dataset.ren, li); return; }
+    if (e.target.dataset.zm) { e.stopPropagation(); const rc = e.target.getBoundingClientRect(); zoneMenu(e.target.dataset.zm, rc.left, rc.bottom + 4); return; }
+    if (e.target.tagName === "INPUT") return; filterZone = li.dataset.z || null; inventory(); });
+  if (v === "B") document.querySelectorAll("#zl li[data-z]").forEach(li => li.oncontextmenu = e => { if (!li.dataset.z) return; e.preventDefault(); zoneMenu(li.dataset.z, e.clientX, e.clientY); });
+  if ($("#zren")) $("#zren").onclick = () => { $("#zren").outerHTML = `<input type="text" id="zin" value="${filterZone}" style="width:140px">`; const i = $("#zin"); i.focus(); i.select();
+    i.onkeydown = e => { if (e.key === "Escape") inventory(); if (e.key === "Enter") { const li = document.querySelector(`#zl li[data-z="${filterZone}"]`); li.querySelector(".zn").innerHTML = `<input value="${i.value}">`;
+      const z = filterZone, nv = i.value.trim(); if (ZONES.includes(nv) && nv !== z) { toast(`Refused: Zone ${nv} already exists`); return; }
+      ZONES[ZONES.indexOf(z)] = nv; ROWS.forEach(r => { if (r.zone === z) r.zone = nv; }); ZC[nv] = ZC[z]; filterZone = nv; toast(`Zone ${z} → ${nv}: inventory, Flow Policy, Automations, Scan targeting`); inventory(); } }; };
+  if ($("#zall")) $("#zall").onclick = () => { filterZone = null; inventory(); };
+  document.querySelectorAll("tbody tr").forEach(tr => tr.oncontextmenu = e => { e.preventDefault(); const r = ROWS.find(x => x.ip === tr.dataset.ip);
+    openRowMenu(r, e.clientX, e.clientY); tr.classList.add("sel"); });
+}
+document.addEventListener("mousedown", e => { if (!e.target.closest(".menu,.modal,.drawer")) { if (document.querySelector(".menu")) closeMenus(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeMenus(); const d = $(".drawer"); if (d) d.classList.remove("vis"); } });
+
+// ================================================================== Scans
+const PROFILES = [
+  {name: "broad-tcp", ports: ["@admin"], opts: "-sS -Pn -T5 --max-retries 2 -n", desc: "", tcp: 52, udp: 2, via: "@admin", u: true},
+  {name: "tcp-discover", ports: ["@admin", "@web", "@file", "udp:137", "udp:138", "17990"], opts: "-sS -Pn -T4 --max-retries 2 --reason", desc: "Use to discover reachable machines, when the ping is blocked", tcp: 71, udp: 4, via: "@admin", u: true},
+  {name: "connect", ports: ["top:1000", "@admin"], opts: "-sT -Pn -T4 --max-retries 2 -n --reason", desc: "Non-root: TCP connect scan", tcp: 1050, udp: 2, via: "@admin", u: false},
+];
+const SOURCES = [["10.10.0.10", "auditor", "audit", 2], ["10.10.0.254", "fw-01", "audit", 1], ["10.20.0.50", "jump-dmz", "dmz", 0], ["10.40.0.10", "bastion-01", "admin", 0]];
+let P = 1;
+const hasUdp = p => p.u && p.udp > 0;
+const badge = p => hasUdp(p) ? `<span class="badge2 b-udp" title="UDP via ${p.via}${p.ports.some(x => x.startsWith("udp:")) ? " and named UDP ports" : ""}: needs root">TCP+UDP</span>` : `<span class="badge2 b-tcp">TCP</span>`;
+const portStr = p => p.ports.filter(x => p.u || !x.startsWith("udp:")).join(",");
+function cmd(p, src) { const self = src ? ` --exclude ${src[0]}` : ""; return `nmap ${p.opts}${hasUdp(p) ? " -sU" : ""} -p ${hasUdp(p) ? "T:…,U:137,138,161,623" : "…"} -iL targets.txt${self} -oA scans/${src ? src[0] : "&lt;source-ip&gt;"}/${p.name}`; }
+function udpControl(p, v) {
+  const why = p.u ? `-sU added for <b>${p.udp}</b> UDP ports (${p.ports.filter(x => x.startsWith("udp:")).join(", ") || "none named"}${p.via ? `, plus UDP of ${p.via}` : ""}) · needs root`
+    : `UDP dropped (${p.via} has UDP 161, 623) · runs without root with -sT`;
+  if (v === "A") return `<div class="opt"><label class="t">Protocols</label><div><div class="udpseg"><button data-u="0" class="${p.u ? "" : "on"}">TCP only</button><button data-u="1" class="${p.u ? "on" : ""}">TCP + UDP</button></div></div><div class="h">${why}</div></div>`;
+  if (v === "B") return `<div class="switch ${p.u ? "on" : ""}" id="usw"><span class="sw"></span><div><b>Include UDP</b> ${badge(p)}<div class="small muted">${why}</div></div></div>`;
+  return "";
+}
+function scans() {
+  const v = S.variant, p = PROFILES[P];
+  let step1 = "", step2rows = "";
+  if (v === "A") step1 = `<div class="toolbar"><select id="pf">${PROFILES.map((x, i) => `<option value="${i}" ${i === P ? "selected" : ""}>${x.name} — ${hasUdp(x) ? "TCP+UDP" : "TCP"}</option>`).join("")}</select> ${badge(p)} <span class="small muted">${p.desc}</span></div>
+     <div class="opt"><label class="t">Ports</label><div>${portStr(p).split(",").map(x => `<span class="pill ${x.startsWith("@") ? "grp" : ""} ${x.startsWith("udp:") ? "udp" : ""}">${x}</span>`).join("")}</div></div>
+     ${udpControl(p, v)}
+     <div class="opt"><label class="t">Command</label><div><div class="small muted">Example for <b>auditor</b> (10.10.0.10). Every Source gets the same command without its own Interfaces: copy it per Source in ②.</div><pre class="cmd">${cmd(p, SOURCES[0])}</pre></div></div>`;
+  if (v === "B") step1 = `<div class="pcards">${PROFILES.map((x, i) => `<div class="pcard ${i === P ? "on" : ""}" data-p="${i}"><div style="display:flex;gap:6px;align-items:center"><b>${x.name}</b><span style="margin-left:auto">${badge(x)}</span></div>
+       <div class="d">${x.desc || "&nbsp;"}</div><div class="d">${x.tcp} TCP${hasUdp(x) ? ` · ${x.udp} UDP` : ""}</div></div>`).join("")}</div>
+     <div class="opt"><label class="t">Ports</label><div>${portStr(p).split(",").map(x => `<span class="pill ${x.startsWith("@") ? "grp" : ""} ${x.startsWith("udp:") ? "udp" : ""}">${x}</span>`).join("")}</div></div>
+     <div class="opt"><label class="t">Protocols</label>${udpControl(p, v)}</div>
+     <div class="opt"><label class="t">Options</label><div class="mono small">${p.opts}</div></div>
+     <div class="small muted">The commands are in ②: click a Source's cell.</div>`;
+  if (v === "C") step1 = `<div class="ptabs">${PROFILES.map((x, i) => `<div class="ptab ${i === P ? "on" : ""}" data-p="${i}">${x.name} ${badge(x)}</div>`).join("")}</div>
+     <div class="small muted" style="margin-bottom:4px">${p.desc}</div>
+     <div class="tokenline" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;font:12.5px ui-monospace,monospace;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px">
+       nmap ${p.opts.split(" ").map(o => `<span class="pill">${o}</span>`).join("")} -p ${portStr(p).split(",").map(x => `<span class="pill ${x.startsWith("@") ? "grp" : ""} ${x.startsWith("udp:") ? "udp" : ""}">${x}</span>`).join("")}
+       <span class="udpchip ${p.u ? "" : "off"}" id="uchip" title="click: ${p.u ? "drop UDP (TCP only, no root)" : "include UDP"}">${p.u ? "+ UDP (-sU)" : "UDP off"}</span></div>
+     <div class="small muted" style="margin-top:4px">${p.u ? `UDP comes from ${p.ports.filter(x => x.startsWith("udp:")).join(", ")} and ${p.via} · needs root · click the UDP chip to drop it` : `UDP of ${p.via} dropped · runs without root`}</div>`;
+  SOURCES.forEach(s => {
+    const cells = PROFILES.map((x, i) => `<td class="${i < s[3] ? "done" : "todo"}" data-cell="${s[0]}|${i}">${i < s[3] ? "✓" : v === "B" ? `<a href="#">⌘ command</a>` : "⬇ Script"}</td>`).join("");
+    if (v === "A") step2rows += `<tr><td><b>${s[1]}</b> <span class="muted small">${s[0]} · ${s[2]}</span></td>${cells}<td><button class="btn sm cmdbtn" data-cmd="${s[0]}">⌘ Command</button></td></tr>
+      <tr class="cmdrow" data-for="${s[0]}" hidden><td colspan="${PROFILES.length + 2}"><pre class="cmd">${cmd(p, s)}</pre></td></tr>`;
+    if (v === "B") step2rows += `<tr><td><b>${s[1]}</b> <span class="muted small">${s[0]} · ${s[2]}</span></td>${cells}</tr>`;
+    if (v === "C") step2rows += `<tr><td><b>${s[1]}</b> <span class="muted small">${s[0]} · ${s[2]}</span></td>${cells}<td class="cmdcell" title="click to copy">${cmd(p, s)}</td></tr>`;
+  });
+  $("#app").innerHTML = `<h2>Scans</h2>
+  <div class="why"><b>Questions:</b> ① builds the scan, ② runs it per Source: where does the per-Source command belong? And: is UDP on or off obvious at a glance (tcp-discover holds udp:137, udp:138 and @admin)?</div>
+  <div class="card" id="build"><div class="stephead"><span class="stepn">1</span><b>Build the scan</b><span class="small muted">from a profile of the kit</span></div>${step1}</div>
+  <div class="card"><div class="stephead"><span class="stepn">2</span><b>Run it from each Source</b><span class="small muted">one row per Source, one column per Scan Profile</span></div>
+  <table class="grid" style="margin-top:8px"><thead><tr><th>Source</th>${PROFILES.map(x => `<th>${x.name} ${badge(x)}</th>`).join("")}${v === "A" ? "<th></th>" : v === "C" ? `<th>Command · ${p.name}</th>` : ""}</tr></thead><tbody>${step2rows}</tbody></table></div>
+  <div class="drawer" id="dr"></div>`;
+  const setU = u => { p.u = u; scans(); };
+  document.querySelectorAll("[data-u]").forEach(b => b.onclick = () => setU(b.dataset.u === "1"));
+  if ($("#usw")) $("#usw").onclick = () => setU(!p.u);
+  if ($("#uchip")) $("#uchip").onclick = () => setU(!p.u);
+  if ($("#pf")) $("#pf").onchange = e => { P = +e.target.value; scans(); };
+  document.querySelectorAll("[data-p]").forEach(c => c.onclick = () => { P = +c.dataset.p; scans(); });
+  document.querySelectorAll("[data-cmd]").forEach(b => b.onclick = () => { const r = document.querySelector(`tr[data-for="${b.dataset.cmd}"]`); r.hidden = !r.hidden; });
+  document.querySelectorAll(".cmdcell").forEach(c => c.onclick = () => toast("Command copied"));
+  if (v === "B") document.querySelectorAll("[data-cell]").forEach(c => c.onclick = e => { e.preventDefault(); const [ip, i] = c.dataset.cell.split("|"), s = SOURCES.find(x => x[0] === ip), x = PROFILES[+i];
+    $("#dr").innerHTML = `<button class="btn sm" style="float:right" onclick="this.parentNode.classList.remove('vis')">✕</button><h3 style="margin-top:0">${s[1]} · ${x.name} ${badge(x)}</h3>
+      <div class="small muted">${s[0]} · Zone ${s[2]} · targets: inventory minus Self</div><pre class="cmd">${cmd(x, s)}</pre>
+      <div class="toolbar"><button class="btn pri">⬇ Script</button><button class="btn">⧉ Copy command</button><button class="btn">Add files…</button></div>`;
+    $("#dr").classList.add("vis"); });
+}
+
+// ================================================================== shell + bottom bar
+function render() {
+  $("#nav").innerHTML = ["Overview", "Inventory & Zones", "Machine names", "Auditor Kit ▾", "Scans", "Automations", "Flow Policy", "Saved Queries", "Report"]
+    .map(t => `<a href="#" class="${t === SCREENS[S.screen].nav ? "on" : ""}">${t}</a>`).join("");
+  ({queries, inventory, scans})[S.screen]();
+  bar();
+}
+function setUrl() { const u = new URLSearchParams({screen: S.screen, variant: S.variant}); if (S.screen === "queries") u.set("edges", S.edges); history.replaceState(null, "", "?" + u); }
+function cycle(d) { const k = Object.keys(SCREENS[S.screen].v); S.variant = k[(k.indexOf(S.variant) + d + k.length) % k.length]; setUrl(); render(); }
+function bar() {
+  let b = $("#protobar"); if (!b) { b = document.createElement("div"); b.id = "protobar"; b.className = "protobar"; document.body.append(b); }
+  b.innerHTML = `<span class="tag">PROTOTYPE</span><select id="pv-scr">${Object.entries(SCREENS).map(([k, x]) => `<option value="${k}" ${k === S.screen ? "selected" : ""}>${x.nav}</option>`).join("")}</select>
+    <button id="pv-prev">◀</button><b>${S.variant} · ${SCREENS[S.screen].v[S.variant]}</b><button id="pv-next">▶</button>
+    ${S.screen === "queries" ? `<select id="pv-edge"><option value="bezier" ${S.edges === "bezier" ? "selected" : ""}>curved edges</option><option value="taxi" ${S.edges === "taxi" ? "selected" : ""}>right-angle edges (today)</option></select>` : ""}`;
+  $("#pv-prev").onclick = () => cycle(-1); $("#pv-next").onclick = () => cycle(1);
+  $("#pv-scr").onchange = e => { S.screen = e.target.value; S.variant = "A"; setUrl(); render(); };
+  if ($("#pv-edge")) $("#pv-edge").onchange = e => { S.edges = e.target.value; setUrl(); render(); };
+}
+document.addEventListener("keydown", e => { if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "ArrowLeft") cycle(-1); if (e.key === "ArrowRight") cycle(1); });
+window.addEventListener("resize", debounce(() => cy && S.screen === "queries" && (cy.resize(), cy.fit(undefined, 40)), 200));
+if (!SCREENS[S.screen]) S.screen = "queries";
+if (!SCREENS[S.screen].v[S.variant]) S.variant = "A";
+render();
+</script></body></html>
