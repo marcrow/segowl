@@ -1,6 +1,6 @@
 # Saved Queries diagram: Sources out of the shared "Sources" frame
 
-Status: needs-triage
+Status: ready-for-agent
 
 Feedback from the user's test of the `report-perf` branch on `mission-lab`, 2026-11-30.
 
@@ -8,7 +8,19 @@ Feedback from the user's test of the `report-perf` branch on `mission-lab`, 2026
 
 Every Source sits in one "Sources" frame on the left, so all their flows leave from the same place and overlap. No other diagram of SegOWL groups Sources this way.
 
-## Options (user's words)
+## Decision (prototype verdict, `test-feedback/issues/01-prototype.md`)
+
+- Default: each Source inside its real Zone frame (prototype variant B). A Zone is drawn once; a Source that is also a target is one node, marked as a Source; flows go between frames.
+- Option in the diagram's Options panel: "Sources: in their Zone / apart" (apart = variant A, free Source nodes, no frame). Remembered with the other diagram options.
+- The Options panel must be findable on this page (the user did not see it).
+
+## Acceptance
+
+- `mission-lab`, `port = @admin and cross`, all Sources on: no "Sources" frame; `auditor` and `fw-01` (10.10.0.254) are in `audit`, `jump-dmz` and `fw-01` (10.20.0.254) in `dmz`, `bastion-01` in `admin`.
+- Switching the option to "apart" draws the Sources as free nodes; the choice survives a reload.
+- Turning a Source off removes its flows; a Source that is also a matched target stays drawn as a target.
+
+## Options considered (user's words)
 
 - A: take the Sources out of any frame (one node each).
 - B: put each Source in its own Zone frame (`auditor` in `audit`, `jump-dmz` in `dmz`…).
