@@ -131,7 +131,7 @@ function centre(D) {
   if (!D.center.ifaces) return [{data: {id: 'S', ...sourceCard(D.center)}, classes: 'source'}];
   if (srcInZone(D)) return [];
   return [{data: {id: 'S', label: D.center.machine}, classes: D.sources ? 'mframe bare' : 'mframe'}].concat(D.center.ifaces.map(i =>
-    ({data: {id: 'i:' + i.ip, parent: 'S', ...card({name: i.name || i.ip, ip: `${i.ip} · ${i.zone}`, ports: [], verdict: ''}), bc: D.zones[i.zone][1]}, classes: 'iface'})));
+    ({data: {id: 'i:' + i.ip, parent: 'S', ...card({name: i.name || i.ip, ip: `${i.ip} · ${i.zone}`, ports: [], verdict: ''}), bc: D.zones[i.zone][1]}, classes: D.sources ? 'iface src' : 'iface'})));
 }
 const linkEnd = to => to === 'S' ? 'S' : 'i:' + to;
 // Links merged per centre end (one edge each): every port, the most open verdict.
@@ -198,11 +198,11 @@ const STYLE = [
     'border-width': 2, label: 'data(label)', color: NAVY, 'font-weight': 700, 'font-size': 13, 'text-valign': 'top', 'text-halign': 'center',
     'text-margin-y': -5, padding: 12, 'font-family': FONT}},
   {selector: 'node.mframe.bare', style: {'background-opacity': 0, 'border-width': 0, label: ''}},  // Sources apart: no frame
-  {selector: 'node.src', style: {'border-color': NAVY, 'border-width': 3, 'background-color': '#fff8e6'}},
   {selector: 'node.iface', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(bc)', 'border-width': 2, 'background-image': 'data(img)', 'background-fit': 'contain'}},
   {selector: 'node.tgt', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(bc)', 'border-width': 1, 'background-image': 'data(img)', 'background-fit': 'contain'}},
+  {selector: 'node.src', style: {'border-color': NAVY, 'border-width': 3, 'background-color': '#fff8e6'}},  // after .tgt / .iface: the last rule wins
   {selector: 'node.tag', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(col)', 'border-width': 1, 'background-image': 'data(img)', 'background-fit': 'contain', events: 'no', 'z-index': 20}},
   {selector: 'edge.flow', style: {width: 1.2, 'line-color': 'data(col)', 'target-arrow-color': 'data(col)', 'target-arrow-shape': 'triangle',
