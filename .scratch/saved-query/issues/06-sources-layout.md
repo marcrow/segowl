@@ -1,6 +1,6 @@
 # Saved Queries diagram: Sources out of the shared "Sources" frame
 
-Status: ready-for-agent
+Status: done
 
 Feedback from the user's test of the `report-perf` branch on `mission-lab`, 2026-11-30.
 
@@ -30,3 +30,12 @@ Every Source sits in one "Sources" frame on the left, so all their flows leave f
 - UI choice: prototype both on the `mission-lab` data (the validated variant A of 01-prototype is what changes).
 - A multi-homed Source (`fw-01` in `audit` and `dmz`) is one Source per Interface: with B it appears in two frames.
 - With B a Source and its targets can share a frame (flow inside a Zone).
+
+## Comments
+
+2026-11-30, implemented in `report_graph.js` (option `srcs`, `zone` by default, remembered in `segowl.graph`):
+"in their Zone" draws no centre, each Source in its Zone frame (class `src`: dark border), the Zones on a ring
+(the "Zones around" layout without a centre; straight edges across its empty middle), the Layout picker hidden.
+"Apart" is today's centre with its "Sources" frame made invisible. The Options summary on this page reads
+"⚙ Options: Sources in their Zone or apart, …" on a tinted bar so it is found. Checked on `mission-lab` with
+`port = @admin and cross = true` (the ticket's `cross` alone is not valid: `cross = true`).

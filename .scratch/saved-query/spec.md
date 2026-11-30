@@ -53,7 +53,7 @@ port = 22 and state = open) and source = pc-users and port = 3389 and state = op
   not saved with the query (to save it, write `source`).
 - "Show the matched Machines' other Interfaces" (on by default): the other Interfaces of the matched Machines are
   drawn grey, tied to their Machine, so `zone = Admin and pivot = true` still shows where the Machine leads.
-- One diagram: Sources on one side, Zone frames with their Interfaces, flows coloured by the worst Flow Policy
+- One diagram: each Source in its own Zone frame (option: apart, issue 06), Zone frames with their Interfaces, flows coloured by the worst Flow Policy
   status, non-open flows grey dashed, the Interfaces of one Machine tied. The report diagrams' options apply
   (right-click: arrangement, ports on the links or on the blocks), remembered the same way.
 - Click an Interface: its detail (Machine, Zone, other Zones, tags, every observation per Source).

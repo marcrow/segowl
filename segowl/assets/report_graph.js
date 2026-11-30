@@ -1,6 +1,7 @@
 // Network diagrams (ADR-0005): Cytoscape.js with layouts written for SegOWL. render/html.py emits each diagram
 // as JSON in a div.graph; it is drawn the first time it is shown, and again when the Port Group changes.
 // Shape of a diagram: a centre (the Source) and the Zone frames around it, each Zone holding its Interfaces.
+// Several Sources (D.sources, Saved Queries): by default no centre, each Source sits in its own Zone frame.
 const FONT = '-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif', NAVY = '#0B1F33', SLATE = '#6B7C93', INK = '#1c2430';
 const COL = {deny: '#dc2626', undeclared: '#f59e0b', allow: '#16a34a'}, GREY = '#94a3b8', REACH_COL = '#64748b';
 const RANK = {deny: 3, undeclared: 2, allow: 1};
@@ -29,12 +30,13 @@ const svgUri = (W, H, body) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${W * 3}" height="${H * 3}" viewBox="0 0 ${W} ${H}" font-family="${FONT}">${body}</svg>`);
 
 // Options, the same for every diagram, remembered per viewer (browser storage, best effort).
-const ODEF = {lay: 'sides', edges: 'iface', ports: 'nodes', mcol: true, mtie: false, arr: 'auto', open: false};
+const ODEF = {lay: 'sides', edges: 'iface', ports: 'nodes', mcol: true, mtie: false, arr: 'auto', open: false, srcs: 'zone'};
 const O = {...ODEF};
 try { Object.assign(O, JSON.parse(localStorage.getItem('segowl.graph') || '{}'), {arr: 'auto'}); } catch (e) { /* defaults */ }
 // The Zone arrangement is not remembered: every load starts on auto.
 const saveO = () => { try { localStorage.setItem('segowl.graph', JSON.stringify({...O, arr: undefined})); } catch (e) { /* not stored */ } };
-const GRAPHS = [];  // every drawn diagram: {el, D, cy, arr, pin, side, hidden}
+const GRAPHS = [];
+const srcInZone = D => D.sources && O.srcs !== 'apart';  // Saved Queries: Sources in their Zone frames, no centre  // every drawn diagram: {el, D, cy, arr, pin, side, hidden}
 
 // The nodes around the centre, each with its links (flows to the centre; one implicit link to the Source when a
 // node is a target of it). The Port Group filter (report.js groupSet) keeps only the group's OPEN flows. A node
@@ -127,7 +129,8 @@ function sourceCard(S) {
 // The centre: the Source card, or a Machine as a frame holding its Interfaces (bordered with their Zone colour).
 function centre(D) {
   if (!D.center.ifaces) return [{data: {id: 'S', ...sourceCard(D.center)}, classes: 'source'}];
-  return [{data: {id: 'S', label: D.center.machine}, classes: 'mframe'}].concat(D.center.ifaces.map(i =>
+  if (srcInZone(D)) return [];
+  return [{data: {id: 'S', label: D.center.machine}, classes: D.sources ? 'mframe bare' : 'mframe'}].concat(D.center.ifaces.map(i =>
     ({data: {id: 'i:' + i.ip, parent: 'S', ...card({name: i.name || i.ip, ip: `${i.ip} · ${i.zone}`, ports: [], verdict: ''}), bc: D.zones[i.zone][1]}, classes: 'iface'})));
 }
 const linkEnd = to => to === 'S' ? 'S' : 'i:' + to;
@@ -141,12 +144,20 @@ function oneEach(links) {
 }
 
 function elements(g) {
-  const D = g.D, rows = viewNodes(D), tags = !portsIn();
+  const D = g.D, inZone = srcInZone(D), tags = !portsIn(), end = to => inZone ? to : linkEnd(to);
+  let rows = viewNodes(D);
   const els = centre(D), at = {};
+  if (inZone) {  // each Source is one node in its Zone: a matched target stays one (marked), a ghost becomes the Source
+    const src = new Set(D.center.ifaces.map(i => i.ip));
+    rows = rows.filter(t => !(t.ghost && src.has(t.ip))).map(t => src.has(t.ip) ? {...t, src: true} : t);
+    const have = new Set(rows.map(t => t.ip));
+    for (const i of D.center.ifaces) if (!have.has(i.ip)) rows.push({...i, src: true, links: [], ports: [], cross: false, verdict: '',
+      tip: `<h4>${gesc(i.name || i.ip)} · ${gesc(i.ip)}</h4><div><span class="k">Source</span> in ${gesc(i.zone)}</div>`});
+  }
   // A Machine in the centre: each node sorts by the mean rank of the Interfaces it links to, so fewer edges cross.
   (D.center.ifaces || []).forEach((i, k) => { at[i.ip] = k; });
   if (D.center.ifaces) at.S = (D.center.ifaces.length - 1) / 2;  // a link to the Machine itself: its middle
-  if (D.center.ifaces) rows.forEach(t => { const ks = t.links.map(l => at[l.to]).filter(k => k !== undefined);
+  if (D.center.ifaces && !inZone) rows.forEach(t => { const ks = t.links.map(l => at[l.to]).filter(k => k !== undefined);
     t.ord = ks.length ? ks.reduce((a, b) => a + b, 0) / ks.length : 0; });
   const sideRank = z => ({L: 0, T: 0, R: 1, B: 1}[(D.sides || {})[z]] || 0);  // pinned sides read left to right
   const zones = [...new Set(rows.map(t => t.zone))].sort((a, b) => sideRank(a) - sideRank(b) || a.localeCompare(b));
@@ -154,9 +165,9 @@ function elements(g) {
     els.push({data: {id: 'z:' + z, name: z, label: `${z} · ${rows.filter(t => t.zone === z).length}`, fill: f, stroke: s, text: c}, classes: 'zone'}); }
   for (const t of rows) {
     const m = O.mcol && t.multi ? D.machines[t.machine] : null, c = t.rows ? rowsCard(t) : card(t, t.bar || m), col = edgeCol(t);
-    els.push({data: {id: t.ip, parent: 'z:' + t.zone, t, ...c, bc: m || '#c3cfdc'}, classes: t.ghost ? 'tgt ghost' : 'tgt'});
+    els.push({data: {id: t.ip, parent: 'z:' + t.zone, t, ...c, bc: m || '#c3cfdc'}, classes: 'tgt' + (t.ghost ? ' ghost' : '') + (t.src ? ' src' : '')});
     if (O.edges === 'zone') continue;
-    for (const l of oneEach(t.links)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: linkEnd(l.to), target: t.ip, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, label: l.label || ''},
+    for (const l of oneEach(t.links)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: end(l.to), target: t.ip, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, label: l.label || ''},
       classes: (l.verdict === 'OPEN' && !l.dash ? 'flow' : 'flow dash') + ((l.inward ?? D.inward) ? ' in' : '') + (l.kind ? ' k-' + l.kind : '') + (l.label ? ' lab' : '')});
     if (tags && t.ports.length && !t.rows) {  // a rows card keeps its ports (they differ per Source Zone)
       const lr = tag(t, 100), tb = tag(t, Math.max(c.w - 10, 110));  // beside the node / over or under it
@@ -164,8 +175,9 @@ function elements(g) {
   }
   // One edge per Zone (per Zone and Interface around a Machine): its worst Flow Policy status; the nodes carry the detail.
   if (O.edges === 'zone') for (const z of zones) for (const l of oneEach(rows.filter(t => t.zone === z).flatMap(t => t.links))) {
+    if (inZone && D.center.ifaces.some(i => i.ip === l.to && i.zone === z)) continue;  // ponytail: a flow inside a Source's own Zone has no Zone edge; its node shows it
     const st = flowStatus(l), open = l.verdict === 'OPEN';
-    els.push({data: {id: `ez:${z}>${l.to}`, zone: z, source: linkEnd(l.to), target: 'z:' + z, col: l.col || (!open ? REACH_COL : COL[st] || GREY), z: RANK[st] || 0},
+    els.push({data: {id: `ez:${z}>${l.to}`, zone: z, source: end(l.to), target: 'z:' + z, col: l.col || (!open ? REACH_COL : COL[st] || GREY), z: RANK[st] || 0},
       classes: (open && !l.dash ? 'flow zedge' : 'flow zedge dash') + ((l.inward ?? D.inward) ? ' in' : '')});
   }
   const byM = {};
@@ -184,6 +196,8 @@ const STYLE = [
   {selector: 'node.mframe', style: {shape: 'round-rectangle', 'corner-radius': 6, 'background-color': '#f4f7fb', 'border-color': NAVY,
     'border-width': 2, label: 'data(label)', color: NAVY, 'font-weight': 700, 'font-size': 13, 'text-valign': 'top', 'text-halign': 'center',
     'text-margin-y': -5, padding: 12, 'font-family': FONT}},
+  {selector: 'node.mframe.bare', style: {'background-opacity': 0, 'border-width': 0, label: ''}},  // Sources apart: no frame
+  {selector: 'node.src', style: {'border-color': NAVY, 'border-width': 3, 'background-color': '#fff8e6'}},
   {selector: 'node.iface', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(bc)', 'border-width': 2, 'background-image': 'data(img)', 'background-fit': 'contain'}},
   {selector: 'node.tgt', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
@@ -299,7 +313,8 @@ function around(g, dirs) {
 // Zone frames on an ellipse around the Source: the smallest ring without overlap that fills the canvas best.
 function ring(g) {
   const bs = visibleZones(g).map(z => block(g, z, arrOf(g, z)[0] === 'r' ? 'T' : 'R')), S = g.cy.$id('S');
-  const SW = S.data('w') + 60, SH = S.data('h') + 60, box = g.cy.container().getBoundingClientRect();
+  // No centre (Sources in their Zones): an empty middle all the same, the edges cross it
+  const SW = S.nonempty() ? S.data('w') + 60 : 0, SH = S.nonempty() ? S.data('h') + 60 : 0, box = g.cy.container().getBoundingClientRect();
   const place = (R, st, a0) => { let acc = 0; const tot = bs.reduce((x, b) => x + b.FW + b.FH, 0);
     return bs.map(b => { const mid = a0 + (acc + (b.FW + b.FH) / 2) / tot * 2 * Math.PI; acc += b.FW + b.FH;
       return {x: R * st * Math.cos(mid), y: R * Math.sin(mid), W: b.FW + 30, H: b.FH + 30}; }); };
@@ -361,7 +376,7 @@ function shapeEdges(g, side) {
 }
 // Port tags sit on their edge, just before the target, on the side the edge comes in.
 function placeTags(g) {
-  const cy = g.cy, Sn = cy.$id('S'), S = Sn.position(), U = {R: [-1, 0], L: [1, 0], T: [0, 1], B: [0, -1]};
+  const cy = g.cy, Sn = cy.$id('S'), S = Sn.nonempty() ? Sn.position() : {x: 0, y: 0}, U = {R: [-1, 0], L: [1, 0], T: [0, 1], B: [0, -1]};
   cy.batch(() => cy.nodes('.tag').forEach(k => {
     const n = cy.$id(k.data('of')), d = n.connectedEdges('.flow').data('side'), p = n.position(), w = n.width() / 2, h = n.height() / 2;
     k.data(d === 'T' || d === 'B' ? k.data('tb') : k.data('lr'));
@@ -398,6 +413,7 @@ function stackCentre(g) {
 // The layout a diagram really uses: a Machine centre has its Zones on both sides of its column (or above and
 // below its row); a diagram that pins its Zones (Pivot Machines) ignores the ring.
 function layoutOf(g) {
+  if (srcInZone(g.D)) return 'ring';
   if (!g.D.center.ifaces || g.D.sources) return g.D.sources && g.marr === 'row' ? 'tb' : O.lay;
   if (g.marr === 'row') return 'tb';
   return O.lay === 'ring' && !g.D.sides ? 'ring' : 'lr';
@@ -444,7 +460,8 @@ function controls(g) {
   g.el.insertAdjacentHTML('afterbegin',
     `<div class="gbar"><div class="gzones"></div><span class="gact">${pick}`
     + '<button class="btn greset">Reset layout</button><button class="btn gpng">Export PNG</button></span></div>'
-    + `<details class="gopts"${O.open ? ' open' : ''}><summary>Options</summary><div class="ggroups">`
+    + `<details class="gopts"${O.open ? ' open' : ''}><summary>${g.D.sources ? '⚙ Options: Sources in their Zone or apart, edges, ports, arrangement' : 'Options'}</summary><div class="ggroups">`
+    + (g.D.sources ? `<fieldset><legend>Sources</legend>${radio('srcs', 'zone', 'in their Zone')}${radio('srcs', 'apart', 'apart')}</fieldset>` : '')
     + `<fieldset><legend>Edges</legend>${radio('edges', 'iface', 'one per Interface')}${radio('edges', 'zone', 'one per Zone')}</fieldset>`
     + `<fieldset><legend>Ports</legend>${radio('ports', 'nodes', 'in the nodes')}${radio('ports', 'edges', 'on the edges')}</fieldset>`
     + `<fieldset><legend>Zone arrangement</legend>${tiles('arr', ARR, ARR_ICON, O.arr)}`
@@ -473,6 +490,7 @@ function controls(g) {
 
 // The options are the same for every diagram: each panel shows the current ones.
 function syncPanels() {
+  GRAPHS.forEach(g => { const p = g.el.querySelector('.pick'); if (p) p.style.display = srcInZone(g.D) ? 'none' : ''; });  // Sources in their Zone: always the ring
   document.querySelectorAll('.ggroups input[data-k]').forEach(i => { const v = O[i.dataset.k]; i.checked = i.type === 'radio' ? i.value === v : !!v; });
   GRAPHS.forEach(g => g.el.querySelectorAll('.gsnap[data-k]').forEach(t => { const v = t.dataset.k === 'lay' ? layoutOf(g) : O[t.dataset.k];
     t.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }));
@@ -537,7 +555,7 @@ function initGraph(el) {
   GRAPHS.push(g);
   el.graph = g;
   if (g.D.zonegraph) { initZones(el, g); return g; }
-  controls(g);
+  controls(g); syncPanels();
   el.insertAdjacentHTML('beforeend', '<div class="gwrap"><div class="gcy"></div><div class="gtip"></div></div>');
   g.cy = cytoscape({container: el.querySelector('.gcy'), style: STYLE, wheelSensitivity: 0.3, minZoom: 0.15, maxZoom: 4});
   sync(g);

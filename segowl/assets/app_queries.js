@@ -1,6 +1,6 @@
 // SegOWL — Saved Queries page (saved-query 03): a condition typed on top, the diagram of its matches live.
 // Data: GET /api/queries (the Kit's and the Mission's), POST /api/queries (save / update), POST /api/queries/run.
-// The diagram is report_graph.js's, with the Sources in the centre (D.sources); its options are the report's.
+// The diagram is report_graph.js's (D.sources): each Source in its Zone frame, or apart (Options); its options are the report's.
 "use strict";
 let Q = {fp: "", kit: [], mission: []}, CTX = {}, R = null, loaded = null, GR = null, seq = 0;
 const off = new Set();  // Sources toggled off: a view filter, never saved
@@ -46,7 +46,7 @@ async function go() {
 const runSoon = debounce(go, 300);
 function changed() { buttons(); runSoon(); }
 
-// ---------------------------------------------------------------- the diagram model: Sources in the centre, Interfaces in their Zones
+// ---------------------------------------------------------------- the diagram model: the Sources, the Interfaces in their Zones (report_graph.js places the Sources)
 function model(rows) {
   const H = R.hosts, node = ip => ({ip, name: H[ip].name, zone: H[ip].zone, type: H[ip].type, machine: H[ip].machine, multi: H[ip].multi, ...(H[ip].why ? {why: H[ip].why} : {})});
   const by = new Map();
@@ -122,7 +122,7 @@ function info(t) {
   R.rows.filter(r => r[1] === t.ip).forEach(([s, , l, st, pol]) => (by[s] ||= []).push(`${esc(l)} <span class="st ${esc(st)}">${esc(st)}</span>${pol ? ` <span class="pol ${esc(pol)}">${esc(pol)}</span>` : ""}`));
   $("#info").innerHTML = `<span class="x" title="Close">✕</span><b class="mono">${esc(h.machine)}</b> ${esc(t.ip)} · ${esc(h.zone)}${zones.length ? ` · also in ${zones.map(esc).join(", ")}` : ""}`
     + `<div class="muted">tags: ${h.tags.length ? h.tags.map(esc).join(", ") : "none"}</div>`
-    + (Object.keys(by).length ? Object.entries(by).map(([s, l]) => `<div>from <b>${esc(H[s].name || s)}</b>: ${l.join(" · ")}</div>`).join("") : '<div class="muted">No matched observation: another Interface of the Machine.</div>');
+    + (Object.keys(by).length ? Object.entries(by).map(([s, l]) => `<div>from <b>${esc(H[s].name || s)}</b>: ${l.join(" · ")}</div>`).join("") : `<div class="muted">No matched observation: ${R.sources.some(s => s.ip === t.ip) ? "a Source, its flows leave from it" : "another Interface of the Machine"}.</div>`);
   $("#info").hidden = false;
   $("#info .x").onclick = () => { $("#info").hidden = true; };
 }
