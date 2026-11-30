@@ -65,9 +65,10 @@ const edgeCol = t => t.col || (t.verdict !== 'OPEN' ? REACH_COL : COL[flowStatus
 const portsIn = () => O.edges === 'zone' || O.ports === 'nodes';
 
 // Port tokens wrapped to maxW: admin bold, denied red. Returns lines of [{t, x, b, c}] and the widest line.
-function wrapPorts(t, size, maxW) {
-  const ps = t.ports.slice(0, 14), toks = ps.map((p, i) => ({t: p.l + (i < ps.length - 1 || t.ports.length > 14 ? ',' : ''), b: p.admin, c: p.st === 'deny' ? COL.deny : INK}));
-  if (t.ports.length > 14) toks.push({t: `+${t.ports.length - 14}`, b: false, c: SLATE});
+function wrapPorts(t, size, maxW, dark) {  // dark: on a navy card (a Source)
+  const ps = t.ports.slice(0, 14), toks = ps.map((p, i) => ({t: p.l + (i < ps.length - 1 || t.ports.length > 14 ? ',' : ''), b: p.admin,
+    c: p.st === 'deny' ? (dark ? '#f87171' : COL.deny) : dark ? '#dbe7f3' : INK}));
+  if (t.ports.length > 14) toks.push({t: `+${t.ports.length - 14}`, b: false, c: dark ? '#9fb3c8' : SLATE});
   const lines = []; let line = [], x = 0, wmax = 0;
   for (const k of toks) {
     const w = tw(k.t, size, k.b ? 700 : 400);
@@ -81,20 +82,24 @@ const portText = (lines, x0, y0, size, lh) => lines.map((l, i) => l.map(k =>
   `<text x="${x0 + k.x}" y="${y0 + i * lh}" font-size="${size}" font-weight="${k.b ? 700 : 400}" fill="${k.c}">${gesc(k.t)}</text>`).join('')).join('');
 
 // An Interface drawn as an SVG image (a Cytoscape label is plain text: no bold or red inside one label).
+// A Source (saved-query 08): a navy card, "SOURCE" over its name, its Machine's colour bar (else cyan) on the left.
 function card(t, mcol) {
-  const P = 7, B = mcol ? 4 : 0, ic = flowStatus(t), name = t.name || t.ip, sub = t.sub ?? (t.name ? t.ip : '');
+  const src = !!t.src, K = src ? 13 : 0, P = 7, B = mcol || src ? 4 : 0, ic = flowStatus(t), name = t.name || t.ip, sub = t.sub ?? (t.name ? t.ip : '');
+  const fg = src ? '#ffffff' : NAVY, mute = src ? '#9fb3c8' : SLATE;
   const w1 = (ic ? 17 : 0) + tw(name, 12.5, 600);
-  const pp = portsIn() && t.ports.length ? wrapPorts(t, 11.5, 170) : {lines: [], wmax: 0};
+  const pp = portsIn() && t.ports.length ? wrapPorts(t, 11.5, 170, src) : {lines: [], wmax: 0};
   const word = t.note || {REACHABLE: 'reachable', ALIVE: 'alive'}[t.verdict] || '';
   const W = Math.ceil(Math.max(w1, sub ? tw(sub, 10.5) : 0, pp.wmax, word ? tw(word, 11, 700) : 0)) + 2 * P + B;
-  const H = P * 2 + 14 + (sub ? 13 : 0) + pp.lines.length * 14 + (word ? 14 : 0);
-  const x = P + B; let y = P + 11, s = mcol ? `<rect width="${W}" height="${H}" fill="${mcol}" opacity=".07"/><rect width="${B}" height="${H}" fill="${mcol}"/>` : '';
+  const H = P * 2 + 14 + K + (sub ? 13 : 0) + pp.lines.length * 14 + (word ? 14 : 0);
+  const x = P + B; let y = P + 11 + K, s = src ? `<rect width="${W}" height="${H}" fill="${NAVY}"/><rect width="${B}" height="${H}" fill="${mcol || '#00C8FF'}"/>`
+    + `<text x="${x}" y="${P + 8}" font-size="8.5" font-weight="700" letter-spacing="1.4" fill="#00a6d6">SOURCE</text>`
+    : mcol ? `<rect width="${W}" height="${H}" fill="${mcol}" opacity=".07"/><rect width="${B}" height="${H}" fill="${mcol}"/>` : '';
   if (ic) { const [g, bg, fg] = ICON[ic];
     s += `<circle cx="${x + 6}" cy="${y - 4}" r="6" fill="${bg}"/><text x="${x + 6}" y="${y - 0.8}" font-size="9" font-weight="800" fill="${fg}" text-anchor="middle">${g}</text>`; }
-  s += `<text x="${x + (ic ? 17 : 0)}" y="${y}" font-size="12.5" font-weight="600" fill="${NAVY}">${gesc(name)}</text>`;
-  if (sub) { y += 13; s += `<text x="${x}" y="${y}" font-size="10.5" fill="${SLATE}">${gesc(sub)}</text>`; }
+  s += `<text x="${x + (ic ? 17 : 0)}" y="${y}" font-size="12.5" font-weight="600" fill="${fg}">${gesc(name)}</text>`;
+  if (sub) { y += 13; s += `<text x="${x}" y="${y}" font-size="10.5" fill="${mute}">${gesc(sub)}</text>`; }
   if (pp.lines.length) { s += portText(pp.lines, x, y + 14, 11.5, 14); y += pp.lines.length * 14; }
-  if (word) s += `<text x="${x}" y="${y + 14}" font-size="11" ${t.note ? 'font-weight="700"' : 'font-style="italic"'} fill="${t.noteCol || SLATE}">${gesc(word)}</text>`;
+  if (word) s += `<text x="${x}" y="${y + 14}" font-size="11" ${t.note ? 'font-weight="700"' : 'font-style="italic"'} fill="${t.noteCol || mute}">${gesc(word)}</text>`;
   return {w: W, h: H, img: svgUri(W, H, s)};
 }
 // A card listing who reaches one Interface (Pivot Machines, "Reached from"): per Source Zone its Flow Policy
@@ -131,7 +136,7 @@ function centre(D) {
   if (!D.center.ifaces) return [{data: {id: 'S', ...sourceCard(D.center)}, classes: 'source'}];
   if (srcInZone(D)) return [];
   return [{data: {id: 'S', label: D.center.machine}, classes: D.sources ? 'mframe bare' : 'mframe'}].concat(D.center.ifaces.map(i =>
-    ({data: {id: 'i:' + i.ip, parent: 'S', ...card({name: i.name || i.ip, ip: `${i.ip} · ${i.zone}`, ports: [], verdict: ''}), bc: D.zones[i.zone][1]}, classes: D.sources ? 'iface src' : 'iface'})));
+    ({data: {id: 'i:' + i.ip, parent: 'S', ...card({name: i.name || i.ip, sub: `${i.ip} · ${i.zone}`, ports: [], verdict: '', src: !!D.sources}, O.mcol && i.multi ? D.machines[i.machine] : null), bc: D.zones[i.zone][1]}, classes: D.sources ? 'iface src' : 'iface'})));
 }
 const linkEnd = to => to === 'S' ? 'S' : 'i:' + to;
 // Links merged per centre end (one edge each): every port, the most open verdict.
@@ -202,7 +207,7 @@ const STYLE = [
     'border-color': 'data(bc)', 'border-width': 2, 'background-image': 'data(img)', 'background-fit': 'contain'}},
   {selector: 'node.tgt', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(bc)', 'border-width': 1, 'background-image': 'data(img)', 'background-fit': 'contain'}},
-  {selector: 'node.src', style: {'border-color': NAVY, 'border-width': 3, 'background-color': '#fff8e6'}},  // after .tgt / .iface: the last rule wins
+  {selector: 'node.src', style: {'border-color': NAVY, 'border-width': 1, 'background-color': NAVY}},  // after .tgt / .iface: the last rule wins
   {selector: 'node.tag', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(col)', 'border-width': 1, 'background-image': 'data(img)', 'background-fit': 'contain', events: 'no', 'z-index': 20}},
   {selector: 'edge.flow', style: {width: 1.2, 'line-color': 'data(col)', 'target-arrow-color': 'data(col)', 'target-arrow-shape': 'triangle',

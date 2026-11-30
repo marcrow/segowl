@@ -30,7 +30,7 @@ except `saved_queries.ini`, and only when you save one.
   This is a view filter, not saved with the query: to keep "from this Source" in a query, write `source = …`.
 - **Show the matched Machines' other Interfaces** (on by default): the other Interfaces of the matched Machines are
   drawn grey, so `zone = admin and pivot = true` still shows the other Zones a Pivot Machine leads to.
-- **The diagram**: each Source in its own Zone frame (marked with a dark border), next to the Interfaces of that
+- **The diagram**: each Source in its own Zone frame (a navy card marked SOURCE), next to the Interfaces of that
   Zone; a Source that is also a matched target is one node. Each flow is coloured by its worst Flow Policy status
   (red denied, amber undeclared, green allowed); a flow with no open port matched is grey and dashed.
   **⚙ Options** above the diagram: **Sources in their Zone or apart** (apart: the Sources in a column of their own,

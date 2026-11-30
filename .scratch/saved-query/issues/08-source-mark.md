@@ -1,6 +1,6 @@
 # Saved Queries diagram: how a Source node is marked
 
-Status: ready-for-human
+Status: done
 
 Feedback from the user, 2026-11-30, after saved-query 06: the Source mark (dark 3px border, cream fill) is "not the
 most aesthetic". Five looks to compare, then the chosen one is coded.
@@ -22,4 +22,7 @@ Applies to both placements (in their Zone, apart).
 
 ## Verdict
 
-(pending)
+2026-11-30, the user: **E**, the nicest, keeping the Machine's colour bar on the left instead of the cyan one.
+Coded: a Source is a navy card, "SOURCE" in cyan over its name, the Machine's colour bar on the left (cyan when its
+Machine has one Interface or the colour bar option is off), in both placements. Prototype kept on branch
+`prototype/source-mark`.
