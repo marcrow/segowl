@@ -22,3 +22,5 @@ Type: task
   `automations.ini` conditions (`automations.rename_in_condition`, position-aware tokens) and `scan_targeting.csv`
   (it does store Zones per profile, contrary to the spec's note) follow. A Machine rename rewrites `machine = …`
   conditions the same way. The Zone fields live in `automations.ZONE_FIELDS` (saved-query adds `from`).
+
+2026-11-30 user test: double-clicking a Zone did nothing. Cause (present since inventory ticket 03, 2026-11-03): each click re-rendered the Zone list, so the dblclick landed on a detached `li` and its input was never shown. Fix: the 2nd click of a double-click (`e.detail > 1`) no longer re-renders. Checked in the browser on a copy of `mission-lab`: fails without the fix, input shown and `dmz` → `dmz2` written with it. A visible rename affordance is traced in `inventory-context-menu`.

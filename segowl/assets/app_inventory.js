@@ -88,6 +88,7 @@ function refreshSide() {
   $("#zl").querySelectorAll("li").forEach(li => {
     li.onclick = e => {
       if (e.target.dataset.del) { D.zones = D.zones.filter(z => z.name !== e.target.dataset.del); changed(`Zone ${e.target.dataset.del} deleted`); toast("Zone deleted"); return; }
+      if (e.detail > 1) return; // 2nd click of a double-click: re-rendering here would detach the li the dblclick lands on
       filterZone = li.dataset.z || null; applyFilter(); refreshSide();
     };
     li.ondblclick = () => {
