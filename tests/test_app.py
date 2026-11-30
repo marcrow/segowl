@@ -862,13 +862,11 @@ def test_saving_a_query_does_not_regenerate_the_report_and_renames_follow(missio
 # ---------------------------------------------------------------- saved-query 04: base queries in the kit
 
 
-def test_a_new_mission_shows_the_base_queries_and_each_runs():
-    lab = Path(__file__).parent.parent / "mission-lab"
-    m = Mission(lab)
-    q = m.queries()
+def test_a_new_mission_shows_the_base_queries_and_each_runs(mission):
+    q = mission.queries()
     assert len(q["kit"]) >= 5 and all(x["portable"] for x in q["kit"])
     for x in q["kit"]:
-        assert "error" not in m.run_query({"condition": x["condition"]}), x["name"]
+        assert "error" not in mission.run_query({"condition": x["condition"]}), x["name"]
 
 
 def test_a_kit_keeps_the_portable_queries_and_applying_it_merges_them(mission, tmp_path):
