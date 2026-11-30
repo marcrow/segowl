@@ -88,7 +88,7 @@ async function namesLine() {
 async function upload(src, files) {
   for (const f of files) {
     try { D = await api(`/api/scans/upload?src=${encodeURIComponent(src)}&name=${encodeURIComponent(f.name)}`, f, true); toast(`${f.name} stored for ${src}`); msg(""); }
-    catch (err) { msg(`${f.name}: ${err.message}`, "err"); }
+    catch (err) { msg(`${f.name}: ${err.message}`, "err"); toast(err.message); } // the toast shows over the drawer
   }
   render(); namesLine();
 }

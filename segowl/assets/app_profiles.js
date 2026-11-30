@@ -162,6 +162,7 @@ function render() {
   $("#udpon").checked = P.udp; $("#udpsw").classList.toggle("on", P.udp); $("#opn").checked = o.pn;
   const from = udpFrom().sort((a, b) => (a[0] === "@") - (b[0] === "@")).map(k => k[0] === "@" ? "UDP of " + k : k).join(", ");
   $("#udpbadge").innerHTML = udpBadge(draftUdp());
+  $("#cmdhint").textContent = cur < 0 ? "Save the profile to get its commands in ②, one per Source." : "The commands are in ②: click a Source's cell for its command and its script.";
   $("#udpwhy").textContent = !from ? "No UDP port in this profile." : P.udp ? `-sU added for ${from} · needs root` : `Dropped: ${from} and -sU · runs without root with -sT`; $("#tm").innerHTML = [2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === o.T ? "on" : ""}">T${n}</button>`).join("");
   ["mr", "minrate", "hto"].forEach(k => $("#" + k).value = o[k]); Object.values(FLAGS).forEach(k => $("#" + k).checked = o[k]);
   $("#chips").innerHTML = P.ports.map((k, i) => `<span class="pill ${k.startsWith("@") ? "grp" : ""} ${k.startsWith("udp:") ? "udp" : ""}">${esc(k)}<span class="x" data-i="${i}">✕</span></span>`).join("") || `<span class="muted small">none yet</span>`;
