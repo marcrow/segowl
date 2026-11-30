@@ -1,0 +1,26 @@
+<!-- SegOWL — Machine names page body (machine-names ticket 05, prototype variant A), wrapped by app.page(). -->
+<main>
+<h2>Machine names</h2>
+<p class="sub">One device, one name per network (<code>srv001</code>, <code>srv001-adm</code>, <code>srv001-bck</code>)? Declare it
+here: the inventory keeps every real name, the analysis and the report join them into one Machine, so a Pivot Machine
+is not missed. Optional. Edits make a draft, previewed live on the right; <b>Save</b> writes <code>machine_names.csv</code>.</p>
+<div class="toolbar"><button class="btn pri" id="save" disabled>Save</button><button class="btn" id="discard" disabled>Discard</button>
+  <span class="status" id="st">Loading…</span><button class="btn" id="helpb" style="margin-left:auto">? Help</button></div>
+<div id="help" hidden class="mn-help"><b>Which names are one Machine.</b> Names are compared ignoring case and DNS domain
+  (<code>SRV001.corp.local</code> = <code>srv001</code>).
+  <ul><li><b>Suffix</b> <code>-adm</code>: <code>srv001-adm</code> is <code>srv001</code>. Stripped repeatedly:
+  <code>srv004-adm-bck</code> is <code>srv004</code>. Names sharing a stem are one Machine named after it, even when no
+  Interface bears it.</li>
+  <li><b>Prefix</b> <code>adm-</code>: <code>adm-srv002</code> is <code>srv002</code>.</li>
+  <li><b>Joined by hand</b> <code>srv001 = old-box-17</code>: one Machine, shown as the first name. Chains: A=B, B=C is one
+  Machine.</li>
+  <li><b>Kept apart</b> <code>web ≠ web-adm</code>: two Machines, whatever the affixes say; <code>web-bck</code> still joins
+  <code>web</code>.</li></ul>
+  No special case: whatever a suffix joins (a host and its <code>-ilo</code> BMC included) is one Machine; to keep them
+  apart, don't declare the suffix. Worth it when the inventory comes from reverse DNS or a zone transfer.
+  <a href="https://marcrow.github.io/segowl/guide/machine-names/" target="_blank" rel="noopener">Guide: Machine names</a></div>
+<div class="mn-cols"><div class="card" id="form"></div><div class="card" id="pv"></div></div>
+<details class="card" id="file"><summary><b>machine_names.csv</b> <span class="muted small">in the Mission folder: what
+  <code>cat</code> shows, and the draft</span></summary><div class="mn-file" id="filebox"></div></details>
+</main>
+<script src="/static/app_machine_names.js"></script>

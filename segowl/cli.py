@@ -98,7 +98,7 @@ def run(args: argparse.Namespace) -> list[str]:
             from segowl.automations import load_automations
 
             try:
-                automations = load_automations(auto_path)
+                automations = load_automations(auto_path, groups)
             except ValueError as e:
                 sys.exit(str(e))
     a = analyze(
@@ -138,10 +138,13 @@ def run(args: argparse.Namespace) -> list[str]:
     html_path = write_html(a, args.out)
 
     n_scans = sum(len(v) for v in scans.values())
+    bad = [(s.name, s.error) for ss in scans.values() for s in ss if s.error]
     lines = [
         f"[+] Inventory: {len(inv)} targets | Scans: {n_scans} -> {len(matrix)} source(s) "
         f"(-Pn detected/forced on {a.pn_count} scan(s))"
     ]
+    for name, err in bad:
+        lines.append(f"[!] Unreadable scan {name}: {err}")
     if orphan:
         lines.append(f"[!] {len(orphan)} ignored scan(s), not an inventory source IP: {', '.join(orphan)}")
     if excluded:

@@ -78,6 +78,10 @@ exclusion to 17988 and 17990 — other ports on the same Machine are not affecte
 
 ## Writing a condition
 
+!!! tip "Try it first as a Saved Query"
+    [Saved Queries](saved-queries.md) draws what a condition matches as you type it: check it there, then paste
+    it into an Automation.
+
 **Automations › New Automation**: name it, pick the action (tag or exclude), write the condition. Two modes:
 **text** (type the expression, with syntax highlighting and autocomplete) and **visual** (clause builder for
 simple conditions). **Test** shows how many observations match before you save.
@@ -86,16 +90,32 @@ simple conditions). **Test** shows how many observations match before you save.
 
 | Field | Values |
 |---|---|
-| `port` | 1–65535 |
+| `port` | 1–65535, or a Port Group: `port = @admin` |
 | `state` | open, closed, filtered, unfiltered |
 | `protocol` | tcp, udp |
-| `zone` | Zone names from the inventory |
-| `machine` | Machine names from the inventory |
+| `zone` | the Interface's Zone |
+| `machine` | Machine names from the inventory (a joined Machine by any of its real names) |
 | `tag` | Machine Tags (manual or derived from earlier tag Automations) |
+| `source` | the Source that observed it: its name or its IP |
+| `from` | the Source's Zone |
+| `policy` | allow, deny, undeclared: the Flow Policy verdict of an OPEN observation (empty for any other state, and without a Flow Policy, as in the report) |
+| `cross` | true when the Interface is in another Zone than the Source |
+| `pivot` | true on an OPEN observation of a Pivot Machine (several Zones, reached OPEN, as in the report) |
 
 ### Operators
 
-`=`, `!=`, `and`, `or`, parentheses. Names with spaces must be quoted: `zone = "Server Room"`.
+`=`, `!=`, `and`, `or`, `not`, parentheses. Names with spaces must be quoted: `zone = "Server Room"`.
+
+`not` negates the term after it: a comparison, a `has(…)` or a parenthesised group.
+`not has(port = 22 and state = open)` keeps the Machines with no SSH open; `not (zone = dmz or zone = users)`.
+
+### Port Groups
+
+`port = @admin` is true when the port is in the Port Group (the Mission's `port_groups.csv`, over the shipped
+groups). A `udp:161` entry matches protocol udp only. A grouped observation (nmap's "997 closed ports": a range
+in one state) matches when its range meets the group. `port != @admin` matches a listed port outside the group,
+never a grouped observation (as `port != 22`). An unknown group is an error naming the known ones; renaming a
+Mission group rewrites the conditions naming it.
 
 ### `has()` — machine-level condition
 
@@ -117,6 +137,9 @@ state = closed and zone = Admin
 port = 161 and protocol = udp
 machine = "FW-01" and state = filtered
 has(port = 445 and state = open) and has(port = 139 and state = open)
+port = @admin and state = open and cross = true
+state = open and policy = undeclared and from = users
+not has(port = 22 and state = open) and tag = linux
 ```
 
 !!! tip "Add `state = open` for tagging"
@@ -155,6 +178,6 @@ Editable by hand or in the app: they stay in sync.
 
 ## In the Auditor Kit
 
-An Automation is **portable** when its condition uses only `port`, `state`, `protocol` and `tag` — never a
-Zone or Machine name (those are client data). Portable Automations travel in the Kit and are proposed at
+An Automation is **portable** when its condition uses only `port` (Port Groups included), `state`, `protocol`,
+`tag`, `policy`, `cross` and `pivot` — never `zone`, `machine`, `source` or `from` (client data). Portable Automations travel in the Kit and are proposed at
 activation. See [Auditor Kit](auditor-kit.md#kits).

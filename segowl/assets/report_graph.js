@@ -1,6 +1,7 @@
 // Network diagrams (ADR-0005): Cytoscape.js with layouts written for SegOWL. render/html.py emits each diagram
 // as JSON in a div.graph; it is drawn the first time it is shown, and again when the Port Group changes.
 // Shape of a diagram: a centre (the Source) and the Zone frames around it, each Zone holding its Interfaces.
+// Several Sources (D.sources, Saved Queries): by default no centre, each Source sits in its own Zone frame.
 const FONT = '-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif', NAVY = '#0B1F33', SLATE = '#6B7C93', INK = '#1c2430';
 const COL = {deny: '#dc2626', undeclared: '#f59e0b', allow: '#16a34a'}, GREY = '#94a3b8', REACH_COL = '#64748b';
 const RANK = {deny: 3, undeclared: 2, allow: 1};
@@ -29,12 +30,13 @@ const svgUri = (W, H, body) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${W * 3}" height="${H * 3}" viewBox="0 0 ${W} ${H}" font-family="${FONT}">${body}</svg>`);
 
 // Options, the same for every diagram, remembered per viewer (browser storage, best effort).
-const ODEF = {lay: 'sides', edges: 'iface', ports: 'nodes', mcol: true, mtie: false, arr: 'auto', open: false};
+const ODEF = {lay: 'sides', edges: 'iface', ports: 'nodes', mcol: true, mtie: false, arr: 'auto', open: false, srcs: 'zone'};
 const O = {...ODEF};
 try { Object.assign(O, JSON.parse(localStorage.getItem('segowl.graph') || '{}'), {arr: 'auto'}); } catch (e) { /* defaults */ }
 // The Zone arrangement is not remembered: every load starts on auto.
 const saveO = () => { try { localStorage.setItem('segowl.graph', JSON.stringify({...O, arr: undefined})); } catch (e) { /* not stored */ } };
 const GRAPHS = [];  // every drawn diagram: {el, D, cy, arr, pin, side, hidden}
+const srcInZone = D => D.sources && O.srcs !== 'apart';  // Saved Queries: Sources in their Zone frames, no centre
 
 // The nodes around the centre, each with its links (flows to the centre; one implicit link to the Source when a
 // node is a target of it). The Port Group filter (report.js groupSet) keeps only the group's OPEN flows. A node
@@ -43,6 +45,8 @@ const VORDER = ['ALIVE', 'REACHABLE', 'OPEN'];
 function viewNodes(D) {
   const set = groupSet(), out = [];
   for (const t of D.nodes) {
+    if (D.narrow && !keepM(t.machine)) continue;  // the Machine Tag filter keeps the tagged targets (report.js)
+    if (t.ghost) { out.push({...t, links: [], ports: [], cross: false, verdict: ''}); continue; }  // drawn, nothing reaches it
     let links = t.links || [{to: 'S', verdict: t.verdict, ports: t.ports, cross: t.cross}];
     if (set) links = links.flatMap(l => { if (l.keep) return [l]; const ports = l.verdict === 'OPEN' ? l.ports.filter(p => inRanges(p.l, set)) : [];
       return ports.length ? [{...l, ports}] : []; });
@@ -55,15 +59,16 @@ function viewNodes(D) {
   return out;
 }
 // Flow Policy status of a node or link: its worst port; without a Flow Policy every cross-zone OPEN flow is undeclared.
-const status = t => t.ports.reduce((w, p) => (RANK[p.st] || 0) > (RANK[w] || 0) ? p.st : w, null)
+const flowStatus = t => t.ports.reduce((w, p) => (RANK[p.st] || 0) > (RANK[w] || 0) ? p.st : w, null)
   || (t.cross && t.verdict === 'OPEN' ? 'undeclared' : null);
-const edgeCol = t => t.col || (t.verdict !== 'OPEN' ? REACH_COL : COL[status(t)] || GREY);
+const edgeCol = t => t.col || (t.verdict !== 'OPEN' ? REACH_COL : COL[flowStatus(t)] || GREY);
 const portsIn = () => O.edges === 'zone' || O.ports === 'nodes';
 
 // Port tokens wrapped to maxW: admin bold, denied red. Returns lines of [{t, x, b, c}] and the widest line.
-function wrapPorts(t, size, maxW) {
-  const ps = t.ports.slice(0, 14), toks = ps.map((p, i) => ({t: p.l + (i < ps.length - 1 || t.ports.length > 14 ? ',' : ''), b: p.admin, c: p.st === 'deny' ? COL.deny : INK}));
-  if (t.ports.length > 14) toks.push({t: `+${t.ports.length - 14}`, b: false, c: SLATE});
+function wrapPorts(t, size, maxW, dark) {  // dark: on a navy card (a Source)
+  const ps = t.ports.slice(0, 14), toks = ps.map((p, i) => ({t: p.l + (i < ps.length - 1 || t.ports.length > 14 ? ',' : ''), b: p.admin,
+    c: p.st === 'deny' ? (dark ? '#f87171' : COL.deny) : dark ? '#dbe7f3' : INK}));
+  if (t.ports.length > 14) toks.push({t: `+${t.ports.length - 14}`, b: false, c: dark ? '#9fb3c8' : SLATE});
   const lines = []; let line = [], x = 0, wmax = 0;
   for (const k of toks) {
     const w = tw(k.t, size, k.b ? 700 : 400);
@@ -77,26 +82,30 @@ const portText = (lines, x0, y0, size, lh) => lines.map((l, i) => l.map(k =>
   `<text x="${x0 + k.x}" y="${y0 + i * lh}" font-size="${size}" font-weight="${k.b ? 700 : 400}" fill="${k.c}">${gesc(k.t)}</text>`).join('')).join('');
 
 // An Interface drawn as an SVG image (a Cytoscape label is plain text: no bold or red inside one label).
+// A Source (saved-query 08): a navy card, "SOURCE" over its name, its Machine's colour bar (else cyan) on the left.
 function card(t, mcol) {
-  const P = 7, B = mcol ? 4 : 0, ic = status(t), name = t.name || t.ip, sub = t.sub ?? (t.name ? t.ip : '');
+  const src = !!t.src, K = src ? 13 : 0, P = 7, B = mcol || src ? 4 : 0, ic = flowStatus(t), name = t.name || t.ip, sub = t.sub ?? (t.name ? t.ip : '');
+  const fg = src ? '#ffffff' : NAVY, mute = src ? '#9fb3c8' : SLATE;
   const w1 = (ic ? 17 : 0) + tw(name, 12.5, 600);
-  const pp = portsIn() && t.ports.length ? wrapPorts(t, 11.5, 170) : {lines: [], wmax: 0};
+  const pp = portsIn() && t.ports.length ? wrapPorts(t, 11.5, 170, src) : {lines: [], wmax: 0};
   const word = t.note || {REACHABLE: 'reachable', ALIVE: 'alive'}[t.verdict] || '';
   const W = Math.ceil(Math.max(w1, sub ? tw(sub, 10.5) : 0, pp.wmax, word ? tw(word, 11, 700) : 0)) + 2 * P + B;
-  const H = P * 2 + 14 + (sub ? 13 : 0) + pp.lines.length * 14 + (word ? 14 : 0);
-  const x = P + B; let y = P + 11, s = mcol ? `<rect width="${W}" height="${H}" fill="${mcol}" opacity=".07"/><rect width="${B}" height="${H}" fill="${mcol}"/>` : '';
+  const H = P * 2 + 14 + K + (sub ? 13 : 0) + pp.lines.length * 14 + (word ? 14 : 0);
+  const x = P + B; let y = P + 11 + K, s = src ? `<rect width="${W}" height="${H}" fill="${NAVY}"/><rect width="${B}" height="${H}" fill="${mcol || '#00C8FF'}"/>`
+    + `<text x="${x}" y="${P + 8}" font-size="8.5" font-weight="700" letter-spacing="1.4" fill="#00a6d6">SOURCE</text>`
+    : mcol ? `<rect width="${W}" height="${H}" fill="${mcol}" opacity=".07"/><rect width="${B}" height="${H}" fill="${mcol}"/>` : '';
   if (ic) { const [g, bg, fg] = ICON[ic];
     s += `<circle cx="${x + 6}" cy="${y - 4}" r="6" fill="${bg}"/><text x="${x + 6}" y="${y - 0.8}" font-size="9" font-weight="800" fill="${fg}" text-anchor="middle">${g}</text>`; }
-  s += `<text x="${x + (ic ? 17 : 0)}" y="${y}" font-size="12.5" font-weight="600" fill="${NAVY}">${gesc(name)}</text>`;
-  if (sub) { y += 13; s += `<text x="${x}" y="${y}" font-size="10.5" fill="${SLATE}">${gesc(sub)}</text>`; }
+  s += `<text x="${x + (ic ? 17 : 0)}" y="${y}" font-size="12.5" font-weight="600" fill="${fg}">${gesc(name)}</text>`;
+  if (sub) { y += 13; s += `<text x="${x}" y="${y}" font-size="10.5" fill="${mute}">${gesc(sub)}</text>`; }
   if (pp.lines.length) { s += portText(pp.lines, x, y + 14, 11.5, 14); y += pp.lines.length * 14; }
-  if (word) s += `<text x="${x}" y="${y + 14}" font-size="11" ${t.note ? 'font-weight="700"' : 'font-style="italic"'} fill="${t.noteCol || SLATE}">${gesc(word)}</text>`;
+  if (word) s += `<text x="${x}" y="${y + 14}" font-size="11" ${t.note ? 'font-weight="700"' : 'font-style="italic"'} fill="${t.noteCol || mute}">${gesc(word)}</text>`;
   return {w: W, h: H, img: svgUri(W, H, s)};
 }
 // A card listing who reaches one Interface (Pivot Machines, "Reached from"): per Source Zone its Flow Policy
 // icon, its name in the Zone's tone, and the ports it reaches (admin bold, denied red).
 function rowsCard(t) {
-  const P = 7, X = P + 17, rows = t.links.map(l => ({l, st: status(l), pp: wrapPorts(l, 11.5, 150)}));
+  const P = 7, X = P + 17, rows = t.links.map(l => ({l, st: flowStatus(l), pp: wrapPorts(l, 11.5, 150)}));
   const NW = Math.max(...rows.map(r => tw(r.l.from, 12, 700))) + 8;  // the ports line up in a column
   const W = Math.ceil(X + NW + Math.max(0, ...rows.map(r => r.pp.wmax))) + P;
   let y = P, s = '';
@@ -125,8 +134,9 @@ function sourceCard(S) {
 // The centre: the Source card, or a Machine as a frame holding its Interfaces (bordered with their Zone colour).
 function centre(D) {
   if (!D.center.ifaces) return [{data: {id: 'S', ...sourceCard(D.center)}, classes: 'source'}];
-  return [{data: {id: 'S', label: D.center.machine}, classes: 'mframe'}].concat(D.center.ifaces.map(i =>
-    ({data: {id: 'i:' + i.ip, parent: 'S', ...card({name: i.name || i.ip, ip: `${i.ip} · ${i.zone}`, ports: [], verdict: ''}), bc: D.zones[i.zone][1]}, classes: 'iface'})));
+  if (srcInZone(D)) return [];
+  return [{data: {id: 'S', label: D.center.machine}, classes: D.sources ? 'mframe bare' : 'mframe'}].concat(D.center.ifaces.map(i =>
+    ({data: {id: 'i:' + i.ip, parent: 'S', ...card({name: i.name || i.ip, sub: `${i.ip} · ${i.zone}`, ports: [], verdict: '', src: !!D.sources}, O.mcol && i.multi ? D.machines[i.machine] : null), bc: D.zones[i.zone][1]}, classes: D.sources ? 'iface src' : 'iface'})));
 }
 const linkEnd = to => to === 'S' ? 'S' : 'i:' + to;
 // Links merged per centre end (one edge each): every port, the most open verdict.
@@ -139,12 +149,19 @@ function oneEach(links) {
 }
 
 function elements(g) {
-  const D = g.D, rows = viewNodes(D), tags = !portsIn();
-  const els = centre(D), at = {};
+  const D = g.D, inZone = srcInZone(D), tags = !portsIn(), end = to => inZone ? to : linkEnd(to);
+  let rows = viewNodes(D);
+  const els = centre(D), at = {}, src = new Map(inZone ? D.center.ifaces.map(i => [i.ip, i.zone]) : []);  // Source -> its Zone
+  if (inZone) {  // each Source is one node in its Zone: a matched target stays one (marked), a ghost becomes the Source
+    rows = rows.filter(t => !(t.ghost && src.has(t.ip))).map(t => src.has(t.ip) ? {...t, src: true} : t);
+    const have = new Set(rows.map(t => t.ip));
+    for (const i of D.center.ifaces) if (!have.has(i.ip)) rows.push({...i, src: true, links: [], ports: [], cross: false, verdict: '',
+      tip: `<h4>${gesc(i.name || i.ip)} · ${gesc(i.ip)}</h4><div><span class="k">Source</span> in ${gesc(i.zone)}</div>`});
+  }
   // A Machine in the centre: each node sorts by the mean rank of the Interfaces it links to, so fewer edges cross.
   (D.center.ifaces || []).forEach((i, k) => { at[i.ip] = k; });
   if (D.center.ifaces) at.S = (D.center.ifaces.length - 1) / 2;  // a link to the Machine itself: its middle
-  if (D.center.ifaces) rows.forEach(t => { const ks = t.links.map(l => at[l.to]).filter(k => k !== undefined);
+  if (D.center.ifaces && !inZone) rows.forEach(t => { const ks = t.links.map(l => at[l.to]).filter(k => k !== undefined);
     t.ord = ks.length ? ks.reduce((a, b) => a + b, 0) / ks.length : 0; });
   const sideRank = z => ({L: 0, T: 0, R: 1, B: 1}[(D.sides || {})[z]] || 0);  // pinned sides read left to right
   const zones = [...new Set(rows.map(t => t.zone))].sort((a, b) => sideRank(a) - sideRank(b) || a.localeCompare(b));
@@ -152,18 +169,21 @@ function elements(g) {
     els.push({data: {id: 'z:' + z, name: z, label: `${z} · ${rows.filter(t => t.zone === z).length}`, fill: f, stroke: s, text: c}, classes: 'zone'}); }
   for (const t of rows) {
     const m = O.mcol && t.multi ? D.machines[t.machine] : null, c = t.rows ? rowsCard(t) : card(t, t.bar || m), col = edgeCol(t);
-    els.push({data: {id: t.ip, parent: 'z:' + t.zone, t, ...c, bc: m || '#c3cfdc'}, classes: 'tgt'});
-    if (O.edges === 'zone') continue;
-    for (const l of oneEach(t.links)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: linkEnd(l.to), target: t.ip, col: edgeCol(l), z: RANK[status(l)] || 0, label: l.label || ''},
+    els.push({data: {id: t.ip, parent: 'z:' + t.zone, t, ...c, bc: m || '#c3cfdc'}, classes: 'tgt' + (t.ghost ? ' ghost' : '') + (t.src ? ' src' : '')});
+    // One edge per Zone has no edge for a flow inside a Source's own Zone: that one keeps its node edge.
+    // A Source in its Zone that matched itself would be a loop: dropped (the table still lists it).
+    for (const l of oneEach(t.links)) if (!(inZone && l.to === t.ip) && (O.edges !== 'zone' || src.get(l.to) === t.zone)) els.push({data: {id: `e:${t.ip}>${l.to}`, source: end(l.to), target: t.ip, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, label: l.label || ''},
       classes: (l.verdict === 'OPEN' && !l.dash ? 'flow' : 'flow dash') + ((l.inward ?? D.inward) ? ' in' : '') + (l.kind ? ' k-' + l.kind : '') + (l.label ? ' lab' : '')});
+    if (O.edges === 'zone') continue;
     if (tags && t.ports.length && !t.rows) {  // a rows card keeps its ports (they differ per Source Zone)
       const lr = tag(t, 100), tb = tag(t, Math.max(c.w - 10, 110));  // beside the node / over or under it
       els.push({data: {id: 'p:' + t.ip, of: t.ip, zone: t.zone, col, lr, tb, ...lr}, classes: 'tag'}); }
   }
   // One edge per Zone (per Zone and Interface around a Machine): its worst Flow Policy status; the nodes carry the detail.
   if (O.edges === 'zone') for (const z of zones) for (const l of oneEach(rows.filter(t => t.zone === z).flatMap(t => t.links))) {
-    const st = status(l), open = l.verdict === 'OPEN';
-    els.push({data: {id: `ez:${z}>${l.to}`, zone: z, source: linkEnd(l.to), target: 'z:' + z, col: l.col || (!open ? REACH_COL : COL[st] || GREY), z: RANK[st] || 0},
+    if (src.get(l.to) === z) continue;  // inside the Source's own Zone: its node edge, above
+    const st = flowStatus(l), open = l.verdict === 'OPEN';
+    els.push({data: {id: `ez:${z}>${l.to}`, zone: z, source: end(l.to), target: 'z:' + z, col: l.col || (!open ? REACH_COL : COL[st] || GREY), z: RANK[st] || 0},
       classes: (open && !l.dash ? 'flow zedge' : 'flow zedge dash') + ((l.inward ?? D.inward) ? ' in' : '')});
   }
   const byM = {};
@@ -182,10 +202,12 @@ const STYLE = [
   {selector: 'node.mframe', style: {shape: 'round-rectangle', 'corner-radius': 6, 'background-color': '#f4f7fb', 'border-color': NAVY,
     'border-width': 2, label: 'data(label)', color: NAVY, 'font-weight': 700, 'font-size': 13, 'text-valign': 'top', 'text-halign': 'center',
     'text-margin-y': -5, padding: 12, 'font-family': FONT}},
+  {selector: 'node.mframe.bare', style: {'background-opacity': 0, 'border-width': 0, label: ''}},  // Sources apart: no frame
   {selector: 'node.iface', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(bc)', 'border-width': 2, 'background-image': 'data(img)', 'background-fit': 'contain'}},
   {selector: 'node.tgt', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(bc)', 'border-width': 1, 'background-image': 'data(img)', 'background-fit': 'contain'}},
+  {selector: 'node.src', style: {'border-color': NAVY, 'border-width': 1, 'background-color': NAVY}},  // after .tgt / .iface: the last rule wins
   {selector: 'node.tag', style: {shape: 'round-rectangle', 'corner-radius': 3, width: 'data(w)', height: 'data(h)', 'background-color': '#ffffff',
     'border-color': 'data(col)', 'border-width': 1, 'background-image': 'data(img)', 'background-fit': 'contain', events: 'no', 'z-index': 20}},
   {selector: 'edge.flow', style: {width: 1.2, 'line-color': 'data(col)', 'target-arrow-color': 'data(col)', 'target-arrow-shape': 'triangle',
@@ -201,6 +223,7 @@ const STYLE = [
   {selector: 'edge.tie', style: {'curve-style': 'straight', width: 1.2, 'line-color': GREY, 'line-style': 'dotted'}},
   {selector: 'node.sib', style: {'underlay-color': '#00C8FF', 'underlay-padding': 5, 'underlay-opacity': 0.35, 'underlay-shape': 'round-rectangle'}},
   {selector: 'edge.hl', style: {width: 2.6, 'z-index': 30}},
+  {selector: 'node.ghost', style: {opacity: 0.5}},
   {selector: '.off', style: {display: 'none'}},
 ];
 
@@ -296,7 +319,8 @@ function around(g, dirs) {
 // Zone frames on an ellipse around the Source: the smallest ring without overlap that fills the canvas best.
 function ring(g) {
   const bs = visibleZones(g).map(z => block(g, z, arrOf(g, z)[0] === 'r' ? 'T' : 'R')), S = g.cy.$id('S');
-  const SW = S.data('w') + 60, SH = S.data('h') + 60, box = g.cy.container().getBoundingClientRect();
+  // No centre (Sources in their Zones): an empty middle all the same, the edges cross it
+  const SW = S.nonempty() ? S.data('w') + 60 : 0, SH = S.nonempty() ? S.data('h') + 60 : 0, box = g.cy.container().getBoundingClientRect();
   const place = (R, st, a0) => { let acc = 0; const tot = bs.reduce((x, b) => x + b.FW + b.FH, 0);
     return bs.map(b => { const mid = a0 + (acc + (b.FW + b.FH) / 2) / tot * 2 * Math.PI; acc += b.FW + b.FH;
       return {x: R * st * Math.cos(mid), y: R * Math.sin(mid), W: b.FW + 30, H: b.FH + 30}; }); };
@@ -315,7 +339,7 @@ function ring(g) {
   if (best) bs.forEach((b, i) => { const p = best.c[i]; b.place(pos, p.x - b.FW / 2, p.y - b.FH / 2); });
   return {pos, side: {}};
 }
-const LAYOUT = {sides: g => around(g, 'RLTB'), lr: g => around(g, 'RL'), tb: g => around(g, 'TB'), ring};
+const LAYOUT = {sides: g => around(g, 'RLTB'), lr: g => around(g, 'RL'), tb: g => around(g, 'TB'), r: g => around(g, 'R'), ring};
 
 // Edge geometry once the positions are known: leave / enter by the facing sides, at right angles. Beside the
 // Source the turn is near it (one trunk); above / below it, just outside the target frame. Ring: straight.
@@ -358,9 +382,11 @@ function shapeEdges(g, side) {
 }
 // Port tags sit on their edge, just before the target, on the side the edge comes in.
 function placeTags(g) {
-  const cy = g.cy, Sn = cy.$id('S'), S = Sn.position(), U = {R: [-1, 0], L: [1, 0], T: [0, 1], B: [0, -1]};
+  const cy = g.cy, Sn = cy.$id('S'), U = {R: [-1, 0], L: [1, 0], T: [0, 1], B: [0, -1]};
   cy.batch(() => cy.nodes('.tag').forEach(k => {
-    const n = cy.$id(k.data('of')), d = n.connectedEdges('.flow').data('side'), p = n.position(), w = n.width() / 2, h = n.height() / 2;
+    const n = cy.$id(k.data('of')), es = n.connectedEdges('.flow'), d = es.data('side'), p = n.position(), w = n.width() / 2, h = n.height() / 2;
+    // No centre (Sources in their Zones): towards the Source of its first flow
+    const S = Sn.nonempty() ? Sn.position() : n.incomers('edge.flow').nonempty() ? n.incomers('edge.flow')[0].source().position() : {x: 0, y: 0};
     k.data(d === 'T' || d === 'B' ? k.data('tb') : k.data('lr'));
     let u;
     if (d) u = {x: U[d][0], y: U[d][1]};
@@ -395,13 +421,15 @@ function stackCentre(g) {
 // The layout a diagram really uses: a Machine centre has its Zones on both sides of its column (or above and
 // below its row); a diagram that pins its Zones (Pivot Machines) ignores the ring.
 function layoutOf(g) {
-  if (!g.D.center.ifaces) return O.lay;
+  if (srcInZone(g.D)) return 'ring';
+  if (!g.D.center.ifaces || g.D.sources) return g.D.sources && g.marr === 'row' ? 'tb' : O.lay;
   if (g.marr === 'row') return 'tb';
   return O.lay === 'ring' && !g.D.sides ? 'ring' : 'lr';
 }
 function runLayout(g) {
   const inner = stackCentre(g), lay = layoutOf(g);
-  const {pos, side} = (LAYOUT[lay] || LAYOUT.sides)(g);
+  // Several Sources in the centre (Saved Queries): "facing" puts every Zone on their right
+  const {pos, side} = (g.D.sources && lay === 'sides' ? LAYOUT.r : LAYOUT[lay] || LAYOUT.sides)(g);
   Object.assign(pos, inner);
   if (g.D.center.ifaces) delete pos.S;  // a frame's position follows its Interfaces
   g.side = Object.fromEntries(Object.entries(side).map(([id, d]) => [id.slice(2), d]));
@@ -435,12 +463,13 @@ function controls(g) {
   const n = GRAPHS.indexOf(g), radio = (k, v, label) => `<label><input type="radio" name="${k}${n}" data-k="${k}" value="${v}"${O[k] === v ? ' checked' : ''}>${label}</label>`;
   const box = (k, label) => `<label><input type="checkbox" data-k="${k}"${O[k] ? ' checked' : ''}>${label}</label>`;
   // Only the layouts that change this diagram: a Machine centre has no "facing" layout, Pivot Machines pin theirs.
-  const lays = g.D.sides ? {} : g.D.center.ifaces ? {lr: LAYOUTS.lr, ring: LAYOUTS.ring} : LAYOUTS;
+  const lays = g.D.sides ? {} : g.D.center.ifaces && !g.D.sources ? {lr: LAYOUTS.lr, ring: LAYOUTS.ring} : LAYOUTS;
   const pick = Object.keys(lays).length ? `<span class="pick">Layout ${tiles('lay', lays, LAY_ICON, layoutOf(g))}</span>` : '';
   g.el.insertAdjacentHTML('afterbegin',
     `<div class="gbar"><div class="gzones"></div><span class="gact">${pick}`
     + '<button class="btn greset">Reset layout</button><button class="btn gpng">Export PNG</button></span></div>'
-    + `<details class="gopts"${O.open ? ' open' : ''}><summary>Options</summary><div class="ggroups">`
+    + `<details class="gopts"${O.open ? ' open' : ''}><summary>${g.D.sources ? '⚙ Options: Sources in their Zone or apart, edges, ports, arrangement' : 'Options'}</summary><div class="ggroups">`
+    + (g.D.sources ? `<fieldset><legend>Sources</legend>${radio('srcs', 'zone', 'in their Zone')}${radio('srcs', 'apart', 'apart')}</fieldset>` : '')
     + `<fieldset><legend>Edges</legend>${radio('edges', 'iface', 'one per Interface')}${radio('edges', 'zone', 'one per Zone')}</fieldset>`
     + `<fieldset><legend>Ports</legend>${radio('ports', 'nodes', 'in the nodes')}${radio('ports', 'edges', 'on the edges')}</fieldset>`
     + `<fieldset><legend>Zone arrangement</legend>${tiles('arr', ARR, ARR_ICON, O.arr)}`
@@ -469,6 +498,7 @@ function controls(g) {
 
 // The options are the same for every diagram: each panel shows the current ones.
 function syncPanels() {
+  GRAPHS.forEach(g => { const p = g.el.querySelector('.pick'); if (p) p.style.display = srcInZone(g.D) ? 'none' : ''; });  // Sources in their Zone: always the ring
   document.querySelectorAll('.ggroups input[data-k]').forEach(i => { const v = O[i.dataset.k]; i.checked = i.type === 'radio' ? i.value === v : !!v; });
   GRAPHS.forEach(g => g.el.querySelectorAll('.gsnap[data-k]').forEach(t => { const v = t.dataset.k === 'lay' ? layoutOf(g) : O[t.dataset.k];
     t.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }));
@@ -497,13 +527,13 @@ function rightClick(g, ev) {
 }
 
 function showTip(g, t, ev) {
-  const tip = g.el.querySelector('.gtip'), st = status(t);
+  const tip = g.el.querySelector('.gtip'), st = flowStatus(t);
   if (t.tip) { tip.innerHTML = t.tip; } else {
   const pol = st ? `<i class="pg pg-${st}">${ICON[st][0]}</i>${WORD[st]}` : '<span class="k">no Flow Policy status</span>';
   const ports = t.ports.map(p => `<span style="${p.admin ? 'font-weight:700;' : ''}${p.st === 'deny' ? 'color:#dc2626' : ''}">${gesc(p.l)}</span>`).join(', ');
   const sib = g.cy.nodes('.tgt').filter(n => n.data('t').machine === t.machine).length;
   tip.innerHTML = `<h4>${gesc(t.name || t.ip)} · ${gesc(t.ip)}</h4><div><span class="k">Zone</span> ${gesc(t.zone)} · <span class="k">type</span> ${gesc(t.type)}</div>`
-    + (t.multi ? `<div><span class="k">Machine</span> ${gesc(t.machine)}, ${sib} of its Interfaces here</div>` : '')
+    + (t.multi ? `<div><span class="k">Machine</span> ${gesc(t.machine)}${t.why ? ` (${gesc(t.name)}: ${gesc(t.why)})` : ''}, ${sib} of its Interfaces here</div>` : '')
     + `<div><span class="k">verdict</span> <b>${t.verdict}</b></div>` + (t.ports.length ? `<div><span class="k">open ports</span> ${ports}</div>` : '')
     + `<div><span class="k">Flow Policy</span> ${pol}</div>`; }
   const r = g.cy.container().getBoundingClientRect(), {x, y} = ev.renderedPosition || ev.target.renderedPosition();
@@ -522,12 +552,18 @@ function crisp(cy) {
     for (const k of ['eleTxrCache', 'lblTxrCache', 'slbTxrCache', 'tlbTxrCache']) d[k].getElement = () => null;  // nodes, then labels
   } catch (e) { /* cached, soft */ }
 }
+// The report's Zone and Machine colours (html.py _palettes), once for every diagram; a diagram may add its own.
+let PAL;
+function withPalettes(D) {
+  if (!PAL) { const p = document.getElementById('palettes'); PAL = p ? JSON.parse(p.textContent) : {zones: {}, machines: {}}; }
+  return {...D, zones: {...PAL.zones, ...D.zones}, machines: D.machines || PAL.machines};
+}
 function initGraph(el) {
-  const g = {el, D: JSON.parse(el.querySelector('script').textContent), arr: {}, pin: null, side: {}, hidden: new Set(), dirty: true, draw: drawGraph};
+  const g = {el, D: withPalettes(JSON.parse(el.querySelector('script').textContent)), arr: {}, pin: null, side: {}, hidden: new Set(), dirty: true, draw: drawGraph};
   GRAPHS.push(g);
   el.graph = g;
   if (g.D.zonegraph) { initZones(el, g); return g; }
-  controls(g);
+  controls(g); syncPanels();
   el.insertAdjacentHTML('beforeend', '<div class="gwrap"><div class="gcy"></div><div class="gtip"></div></div>');
   g.cy = cytoscape({container: el.querySelector('.gcy'), style: STYLE, wheelSensitivity: 0.3, minZoom: 0.15, maxZoom: 4});
   sync(g);
@@ -562,14 +598,17 @@ function zoneLinks(D) {
     return ports.length ? [{...l, ports}] : []; });
 }
 function zoneElements(g) {
-  const D = g.D, links = zoneLinks(D);
+  const D = g.D, links = zoneLinks(D), T = typeof KEEP !== 'undefined' && KEEP && tagData();
+  // Machine Tag filter (report.js): a Zone counts its tagged Interfaces, a link reaching none of them fades
+  const nz = z => T.ifm.filter((m, i) => keepM(m) && T.zone[i] === z).length;
   const els = D.nodes.map(z => { const [f, s, c] = D.zones[z.zone];
-    return {data: {id: 'z:' + z.zone, name: z.zone, label: `${z.zone}\n${z.n} Interface(s)`, fill: f, stroke: s, text: c}, classes: 'znode'}; });
+    return {data: {id: 'z:' + z.zone, name: z.zone, label: `${z.zone}\n${T ? nz(z.zone) + ' of ' : ''}${z.n} Interface(s)`, fill: f, stroke: s, text: c}, classes: 'znode'}; });
   for (const l of links) {
     const id = `e:${l.from}>${l.to}`, open = l.verdict === 'OPEN';
-    els.push({data: {id, source: 'z:' + l.from, target: 'z:' + l.to, col: edgeCol(l), z: RANK[status(l)] || 0, l,
-      label: open ? '' : l.word}, classes: 'flow zflow' + (open ? '' : ' dash') + (l.from === l.to ? ' loop' : '')});
-    if (open) els.push({data: {id: 'p:' + id, of: id, col: edgeCol(l), ...tag(l, 170)}, classes: 'tag'});
+    const fade = T && !(T.zt[l.from + '\t' + l.to] || []).some(keepI);
+    els.push({data: {id, source: 'z:' + l.from, target: 'z:' + l.to, col: edgeCol(l), z: RANK[flowStatus(l)] || 0, l,
+      label: open ? '' : l.word}, classes: 'flow zflow' + (open ? '' : ' dash') + (l.from === l.to ? ' loop' : '') + (fade ? ' faded' : '')});
+    if (open) els.push({data: {id: 'p:' + id, of: id, col: edgeCol(l), ...tag(l, 170)}, classes: 'tag' + (fade ? ' faded' : '')});
   }
   return els;
 }
@@ -580,6 +619,7 @@ const ZSTYLE = STYLE.concat([
   {selector: 'edge.zflow', style: {'curve-style': 'bezier', 'control-point-step-size': 46, width: 1.8, 'arrow-scale': 0.9, label: 'data(label)',
     'font-size': 10.5, color: SLATE, 'font-family': FONT, 'text-background-color': '#fff', 'text-background-opacity': 1, 'text-background-padding': 2}},
   {selector: 'edge.loop', style: {'loop-direction': '0deg', 'loop-sweep': '-50deg', 'control-point-step-size': 70}},
+  {selector: '.faded', style: {opacity: 0.18}},
 ]);
 function drawZones(g) {
   const cy = g.cy;
@@ -606,7 +646,7 @@ function placeZoneTags(g) {
     k.position({x: m.x + (t.x - s.x) / L * d, y: m.y + (t.y - s.y) / L * d}); });
 }
 function zoneTip(g, l, ev) {
-  const tip = g.el.querySelector('.gtip'), st = status(l), D = g.D;
+  const tip = g.el.querySelector('.gtip'), st = flowStatus(l), D = g.D;
   const ports = l.ports.map(p => `<span style="${p.admin ? 'font-weight:700;' : ''}${p.st === 'deny' ? 'color:#dc2626' : ''}">${gesc(p.l)}</span>`).join(', ');
   tip.innerHTML = `<h4>${gesc(l.from)} → ${gesc(l.to)}</h4><div><span class="k">verdict</span> <b>${l.verdict}</b> · ${gesc(l.pairs)} Interface pairs</div>`
     + (ports ? `<div><span class="k">open ports</span> ${ports}</div>` : '')

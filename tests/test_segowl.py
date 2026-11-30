@@ -16,7 +16,15 @@ from segowl.analysis import (
 )
 from segowl.cli import main
 from segowl.inventory import Host, load_inventory
-from segowl.nmap import HostRecord, Scan, discover_declared, discover_excluded, discover_scans, parse_scan
+from segowl.nmap import (
+    HostRecord,
+    Scan,
+    check_xml,
+    discover_declared,
+    discover_excluded,
+    discover_scans,
+    parse_scan,
+)
 from segowl.policy import load_policy
 from segowl.port_groups import load_port_groups
 from segowl.render.common import zone_cell
@@ -57,7 +65,7 @@ def inventory_file(tmp_path):
     return path
 
 
-def test_self_is_excluded_and_report_renders(tmp_path, inventory_file):
+def test_self_is_excluded_and_report_renders(tmp_path, inventory_file, as_built):
     inv = load_inventory(str(inventory_file))
     # scan launched from the secondary interface: the primary interface is Self
     scan = tmp_path / "10.9.0.1.gnmap"
@@ -68,7 +76,7 @@ def test_self_is_excluded_and_report_renders(tmp_path, inventory_file):
     assert set(a.matrix["10.9.0.1"]) == {"10.0.0.2"}
 
     report = write_html(a, str(tmp_path))
-    doc = open(report, encoding="utf-8").read()
+    doc = as_built(open(report, encoding="utf-8").read())
     # Cytoscape bundle inlined without breaking the <script> tag, ignored scan listed
     assert doc.count("<script") == doc.count("</script>") and '<li class="warn">bogus_scan</li>' in doc
     graphs = [
@@ -133,6 +141,15 @@ def test_port_groups_override(tmp_path):
     groups = load_port_groups(str(override))
     assert groups["admin"] == {"tcp": [(22, 22)], "udp": [(161, 161)]}  # mission file replaces the default
     assert "db" in groups  # other defaults kept
+
+
+def test_shipped_admin_group_covers_the_management_planes():
+    admin = load_port_groups()["admin"]
+    ports = {(proto, p) for proto, ranges in admin.items() for lo, hi in ranges for p in range(lo, hi + 1)}
+    tcp = {22, 23, 135, 139, 445, 512, 513, 514, 623, 2222, 3389, 5900, 5901, 5902, 5903, 5985, 5986, 8291}
+    tcp |= {47001, 2375, 2376, 6443, 10250, 2379, 5480, 8006, 9440, 8728, 8729, 830, 4786, 4505, 4506, 17990}
+    tcp |= {902, 2179, 16992, 16993, 17988}
+    assert ports == {("tcp", p) for p in tcp} | {("udp", 161), ("udp", 623)}
 
 
 def test_pivot_machine(tmp_path):
@@ -351,3 +368,15 @@ def test_resolved_names_are_read_in_every_format(tmp_path):
         ".gnmap": {"10.0.0.1": "fw-01.corp.local", "10.0.0.2": ""},
         ".nmap": {"10.0.0.1": "web-01.corp.local", "10.0.0.2": ""},
     }
+
+
+def test_broken_xml_surfaces_error(tmp_path):
+    bad = tmp_path / "broken.xml"
+    bad.write_text("<?xml version='1.0'?>\n<nmaprun>\n<!-- truncated")
+    scan = parse_scan(str(bad), "10.0.0.1")
+    assert scan.error
+    assert not scan.hosts
+    assert check_xml(str(bad)) is not None
+    good = tmp_path / "ok.xml"
+    good.write_text('<?xml version="1.0"?><nmaprun scanner="nmap"></nmaprun>')
+    assert check_xml(str(good)) is None

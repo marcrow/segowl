@@ -12,7 +12,7 @@ at equal specificity deny wins. A flow no rule covers is Undeclared, never a Fin
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from segowl import csvfile
 from segowl.inventory import Host, Inventory
@@ -35,13 +35,16 @@ class Rule:
     src_kind: int
     dst_kind: int
     ports: PortSet | None  # None = any port
+    machines: dict[str, str] = field(default_factory=dict)  # real name joined into a Machine -> Machine
 
     @property
     def specificity(self) -> tuple[int, int, int]:
         return self.src_kind, self.dst_kind, 0 if self.ports is None else 1
 
     def _side(self, name: str, kind: int, h: Host) -> bool:
-        return kind == ANY or (kind == ZONE and h.zone == name) or (kind == MACHINE and h.machine == name)
+        # a Machine named by any of its real names (machine_names.csv) is the whole Machine
+        machine = self.machines.get(name, name)
+        return kind == ANY or (kind == ZONE and h.zone == name) or (kind == MACHINE and h.machine == machine)
 
     def matches(self, src: Host, dst: Host, port: Port) -> bool:
         return (
@@ -58,7 +61,7 @@ def _kind(name: str, inv: Inventory, where: str) -> int:
     if name == "*":
         return ANY
     is_zone = any(h.zone == name for h in inv.values())
-    is_machine = any(h.machine == name for h in inv.values())
+    is_machine = any(name in (h.machine, h.name) for h in inv.values())
     if is_zone and is_machine:
         sys.exit(f"[!] {where}: {name!r} is both a Zone and a Machine of the inventory")
     if not (is_zone or is_machine):
@@ -99,6 +102,7 @@ def load_policy(path: str, inv: Inventory, groups: PortGroups, text: str | None 
                 _kind(src, inv, where),
                 _kind(dst, inv, where),
                 _ports(ports, groups, where),
+                {h.name: h.joined for h in inv.values() if h.joined and h.name in (src, dst)},
             )  # fmt: skip
         )
     if skipped:

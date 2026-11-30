@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import html
 import json
 import os
@@ -37,8 +38,10 @@ from segowl.verdict import ALIVE, BLOCK, EXCLUDED, NODATA, OPEN, REACH, STATE_RA
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 # the report takes the app's palette (app.css :root) so both stay one look
 APP_ROOT = re.search(r":root\{[^}]*\}", (ASSETS / "app.css").read_text(encoding="utf-8")).group()
-HTML_CSS = APP_ROOT + (ASSETS / "report.css").read_text(encoding="utf-8")
-HTML_JS = (ASSETS / "report.js").read_text(encoding="utf-8")
+HTML_CSS = APP_ROOT + "".join(
+    (ASSETS / f).read_text(encoding="utf-8") for f in ("report.css", "graph.css", "tag_filter.css")
+)
+HTML_JS = "\n".join((ASSETS / f).read_text(encoding="utf-8") for f in ("tag_filter.js", "report.js"))
 # Cytoscape (ADR-0005) and the diagram code, inlined: report.html stays offline
 GRAPH_JS = "\n".join(
     (ASSETS / f).read_text(encoding="utf-8") for f in ("cytoscape.min.js", "report_graph.js")
@@ -136,12 +139,13 @@ def _host_matrix_html(
     srcs = [ip for ip in dsts if ip in matrix]
     mpal = machine_palette(inv)
 
-    def th(ip: str) -> str:
+    def th(ip: str, col: bool = False) -> str:
         m = mpal.get(inv[ip].machine)
         style = f' style="background:{m[0]};color:{m[2]}"' if m else ""
-        return f'<th{style} title="{_host_title(inv[ip])}">{html.escape(inv[ip].short)}</th>'
+        mc = f' data-mc="{html.escape(inv[ip].machine)}"' if col else ""  # the tag filter hides the column
+        return f'<th{style}{mc} title="{_host_title(inv[ip])}">{html.escape(inv[ip].short)}</th>'
 
-    head = "".join(th(d) for d in dsts)
+    head = "".join(th(d, True) for d in dsts)
     rows = []
     for s in srcs:
         cells = [
@@ -186,7 +190,8 @@ def _zone_matrix_html(
             xmark = f'<span class="xp">{_ports_html(xp, highlight)}</span>' if xp else ""
             cells.append(
                 f'<td class="{VCLASS[a.verdict]}{f" p-{st}" if st else ""}"'
-                f'{_ports_attr(a.open_ports, highlight)} data-cap="6">'
+                f'{_ports_attr(a.open_ports, highlight)} data-cap="6"'
+                f' data-z="{html.escape(zs)}\t{html.escape(zd)}">'
                 f'{_pg(st)}<span class="pl">{txt}</span>{xmark}{pairs}</td>'
             )
         rows.append(f"<tr><th>{_zone_chip(zs, pal)}</th>{''.join(cells)}</tr>")
@@ -269,13 +274,14 @@ def _source_table_html(src: str, a: Analysis) -> str:
     if a.derived_tags and "tags" not in extras:
         extras = [*extras, "tags"]
     rows = []
-    for d in ordered_ips(inv):
+    for d in a.ordered_ips:
         if inv[d].machine == inv[src].machine:
             continue
         c = row.get(d, Cell())
         more = bool(c.open_ports or c.conflicts)
+        dm = f' data-m="{html.escape(inv[d].machine)}"'
         rows.append(
-            ('<tr class="row-more" onclick="toggleMore(this)"><th>▸ ' if more else "<tr><th>")
+            (f'<tr class="row-more"{dm} onclick="toggleMore(this)"><th>▸ ' if more else f"<tr{dm}><th>")
             + f"{html.escape(inv[d].short)}</th>"
             f"<td>{html.escape(inv[d].zone)}</td><td>{html.escape(inv[d].htype)}</td>"
             f"<td>{_vb(c.verdict)}</td>"
@@ -293,8 +299,8 @@ def _source_table_html(src: str, a: Analysis) -> str:
             + "</tr>"
         )
         if more:
-            detail = _port_detail(src, d, a, labels)
-            rows.append(f'<tr class="more" hidden><td colspan="{7 + len(extras)}">{detail}</td></tr>')
+            detail = _deferred(_port_detail(src, d, a, labels))  # built when the row is unfolded
+            rows.append(f'<tr class="more"{dm} hidden><td colspan="{7 + len(extras)}">{detail}</td></tr>')
     return (
         '<div class="tablewrap"><table class="fit"><thead><tr><th>target</th><th>zone</th><th>type</th>'
         "<th>verdict</th><th>open ports</th><th>tested ports</th><th>scans</th>"
@@ -415,6 +421,43 @@ def _names(a: Analysis, ips: list[str], cap: int = 5) -> str:
     return txt + (f" +{len(ips) - cap}" if len(ips) > cap else "")
 
 
+def _joins(a: Analysis) -> dict[str, dict[str, str]]:
+    """Machines joined by machine_names.csv: Machine -> real name -> why ("" bears the Machine's name)."""
+    joined = {h.joined for h in a.inv.values() if h.joined}
+    out: dict[str, dict[str, str]] = {}
+    for h in a.inv.values():
+        if h.machine in joined:
+            out.setdefault(h.machine, {})[h.name] = h.why
+    return out
+
+
+def _real_names(names: dict[str, str]) -> str:
+    """A joined Machine's real names, each with what joined it."""
+    return " · ".join(html.escape(n + (f" ({w})" if w else "")) for n, w in names.items())
+
+
+def _joins_html(a: Analysis) -> str:
+    """The joins applied, for the reader to verify each one without the Mission folder."""
+    joins = _joins(a)
+    if not joins:
+        return (
+            "<br><small>Machines are grouped by inventory name: a device known under two names is not "
+            "detected unless <code>machine_names.csv</code> joins them, so this list is not "
+            "exhaustive.</small>"
+        )
+    rows = "".join(
+        f"<tr><th>{html.escape(m)}</th><td>{_real_names(names)}</td></tr>" for m, names in joins.items()
+    )
+    return (
+        f"<br><small>Machines are grouped by inventory name, and {len(joins)} Machine(s) by "
+        "<code>machine_names.csv</code>: a device known under names it does not join is not detected."
+        "</small><details><summary>"
+        f"{len(joins)} joined Machine(s), with their real names and what joined them</summary>"
+        '<table class="fit"><thead><tr><th>Machine</th><th>real names (what joined them)</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table></details>"
+    )
+
+
 def _worst_ports(ports: Iterable[dict]) -> list[dict]:
     """Diagram ports merged by label, each with its worst Flow Policy status."""
     rank, out = {DENY: 3, UNDECLARED: 2, ALLOW: 1}, {}
@@ -427,8 +470,8 @@ def _worst_ports(ports: Iterable[dict]) -> list[dict]:
 def _pivot_graph(a: Analysis, machine: str, hits: list, rbs: list[Rebound]) -> dict:
     """In: each Interface reached <- the Source Zones reaching it (ports). Out: each rebound Interface -> its
     Zone."""
-    inv, multi, pal = a.inv, set(machine_palette(a.inv)), zone_palette(a.inv)
-    ifaces = [ip for ip in ordered_ips(inv) if inv[ip].machine == machine]
+    inv, multi, pal = a.inv, set(a.machine_palette), a.zone_palette
+    ifaces = [ip for ip in a.ordered_ips if inv[ip].machine == machine]
     nodes = []
     # In: one card per Interface reached, listing each Source Zone reaching it and its ports. One edge per
     # card, cards in the Interfaces' order: no edge crosses another.
@@ -490,12 +533,11 @@ def _pivot_graph(a: Analysis, machine: str, hits: list, rbs: list[Rebound]) -> d
     return {
         "file": f"pivot-{machine}",
         "center": {"machine": machine, "ifaces": [_node(a, d, multi) for d in ifaces]},
-        "zones": {
-            **pal,
+        "zones": {  # added to the report's palettes (#palettes)
             FROM: ("#f4f7fa", "#6B7C93", "#2b3743"),
             INTO: ("#f4f7fa", "#6B7C93", "#2b3743"),
         },
-        "machines": {},
+        "machines": {},  # no Machine bar on a Pivot Machine diagram
         "nodes": nodes,
         "inward": True,
         "sides": {FROM: "L", INTO: "R"},
@@ -506,7 +548,7 @@ def _pivots_html(a: Analysis) -> str:
     """One card per Pivot Machine: who reaches it (In) and, for each of its other Zones, what the rebound
     adds to what each Source Zone already reaches directly (Out). Bypasses first; nothing new: folded."""
     inv, st, e = a.inv, a.pair_status(a.matrix), html.escape
-    cards = []
+    cards, joins = [], _joins(a)
     for machine, hits in a.pivots.items():
         rbs = rebounds(a.matrix, inv, machine, hits)
         n_bypass = sum(any(r.bypass(z) for z in r.gain) for r in rbs)
@@ -540,7 +582,7 @@ def _pivots_html(a: Analysis) -> str:
             f'<span class="pl">{_ports_html(ports, a.highlight)}</span></td></tr>'
             for s, d, ports in sorted(hits, key=lambda h: (inv[h[0]].zone, h[0], h[1]))
         )
-        zones = " ".join(_zone_tag(inv[i].zone) for i in ordered_ips(inv) if inv[i].machine == machine)
+        zones = " ".join(_zone_tag(inv[i].zone) for i in a.ordered_ips if inv[i].machine == machine)
         badge = (
             f'<span class="byp">{n_bypass} bypass</span>'
             if n_bypass
@@ -568,13 +610,14 @@ def _pivots_html(a: Analysis) -> str:
                 "nothing to "
                 f"what the Source Zones already reach</summary>{body}</details>"
             )
-        head = f'<div class="ph"><b class="pm">{e(machine)}</b> {zones} {badge}</div>'
+        real = f'<br><small class="muted">{_real_names(joins[machine])}</small>' if machine in joins else ""
+        head = f'<div class="ph"><b class="pm">{e(machine)}</b> {zones} {badge}{real}</div>'
         cards.append(
             (
                 -n_bypass,
                 -gains,
                 machine,
-                f'<div class="sec pivot{"" if gains else " calm"}">{head}{body}</div>',
+                f'<div class="sec pivot{"" if gains else " calm"}" data-m="{e(machine)}">{head}{body}</div>',
             )
         )
     return (
@@ -586,7 +629,7 @@ def _pivots_html(a: Analysis) -> str:
 def _zone_graph(a: Analysis) -> dict:
     """Global view diagram: one node per Zone, one link per Zone pair passing (OPEN, reachable or alive), each
     open port with the worst Flow Policy status it has between those two Zones."""
-    inv, pal = a.inv, zone_palette(a.inv)
+    inv, pal = a.inv, a.zone_palette
     port_st: dict[tuple[str, str, Port], str] = {}
     for (s, d, p), rule in a.decisions.items():
         k, st = (inv[s].zone, inv[d].zone, p), UNDECLARED if rule is None else rule.action
@@ -609,7 +652,6 @@ def _zone_graph(a: Analysis) -> dict:
     return {
         "zonegraph": True,
         "file": "zones",
-        "zones": pal,
         "nodes": [{"zone": z, "n": count[z]} for z in sorted(pal)],
         "links": links,
     }
@@ -650,8 +692,8 @@ def _pivots_tab(a: Analysis) -> str:
         "OPEN: whoever holds it lands in all its Zones at once (a rebound). Each card shows who reaches it "
         "(In) and, for each of its other Zones, which Interfaces the rebound adds to what the Source Zone "
         "reaches directly (Out). Adds everything: a <b>bypass</b> of the segmentation. Bypasses first."
-        "<br><small>Machines are grouped by inventory name: a device known under two names is not detected, "
-        "so this list is not exhaustive.</small></div>"
+        + _joins_html(a)
+        + "</div>"
         + _diagram_legend(a.policy is not None, graph=True).removesuffix("</div>")
         + rebound
         + _pivots_html(a)
@@ -723,21 +765,24 @@ def _pertarget_tab(a: Analysis) -> str:
     """Mirror of Per source, per Machine: pick it (name, IP or Zone), see who reaches each Interface."""
     inv, st, labels = a.inv, a.pair_status(a.matrix), _labels(a)
     machines = defaultdict(list)
-    for d in ordered_ips(inv):
+    for d in a.ordered_ips:
         machines[inv[d].machine].append(d)
     reached = {
         m: ips
         for m, ips in machines.items()
         if any(d in r and r[d].verdict >= ALIVE for r in a.matrix.values() for d in ips)
     }
-    e = html.escape
+    e, joins = html.escape, _joins(a)
+    # a joined Machine's real names are searchable too
+    label = {m: f"{m} ({', '.join(n for n in names if n != m)})" for m, names in joins.items()}
     opts = "".join(
-        f'<option value="{e(m)} · {e(", ".join(ips))} · {e(", ".join(sorted({inv[i].zone for i in ips})))}" '
-        f'data-k="tgt_{hid(ips[0])}">'
+        f'<option value="{e(label.get(m, m))} · {e(", ".join(ips))} · '
+        f'{e(", ".join(sorted({inv[i].zone for i in ips})))}" '
+        f'data-k="tgt_{hid(ips[0])}" data-m="{e(m)}">'
         for m, ips in reached.items()
     )
     panes = []
-    for i, (m, ips) in enumerate(reached.items()):
+    for m, ips in reached.items():
         seen = "".join(
             f"<tr><th>{e(inv[s].short)}</th><td>{e(inv[s].zone)}</td><td>{e(d)}</td><td>{e(inv[d].zone)}</td>"
             f"{_flow_row(a, s, d, c, st)}<td>{_tested_html(c)}</td></tr>"
@@ -749,10 +794,12 @@ def _pertarget_tab(a: Analysis) -> str:
         total = set().union(*(p for _, p in parts))
         zones = ", ".join(sorted({inv[x].zone for x in ips}))
         copy_all = _copy_btn(total, "all the Machine’s open ports") if len(ips) > 1 else ""
-        panes.append(
-            f'<div class="tgtpane sec" id="tgt_{hid(ips[0])}" style="display:{"none" if i else "block"}">'
+        key = f"tgt_{hid(ips[0])}"
+        pane = (
+            f'<div class="tgtpane sec" id="{key}" data-m="{e(m)}">'
             f'<h2>{e(m)} <span class="tag">{len(ips)} Interface(s) · {e(zones)}</span>'
             f'<span class="tag">{len(total)} port(s) open on the Machine</span></h2>'
+            + (f'<p class="muted">Joined Machine: {_real_names(joins[m])}</p>' if m in joins else "")
             + _graph(_target_graph(a, m, ips))
             + _diagram_legend(a.policy is not None, graph=True)
             + f"<h3>Open ports per Interface, and from which Source {copy_all}</h3>"
@@ -762,19 +809,20 @@ def _pertarget_tab(a: Analysis) -> str:
             "<th>Interface</th><th>its zone</th><th>verdict</th><th>open ports</th><th>tested ports</th></tr>"
             f"</thead><tbody>{seen}</tbody></table></div></div>"
         )
+        panes.append(_deferred(pane, key))
     allrows = "".join(
-        f"<tr><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>"
+        f'<tr data-m="{e(inv[d].machine)}"><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>'
         f"<td>{e(inv[s].short)}</td><td>{e(inv[s].zone)}</td>"
         f"{_flow_row(a, s, d, c, st)}<td>{FLOW[st[(s, d)]][1] if (s, d) in st else ''}</td></tr>"
-        for d in ordered_ips(inv)
+        for d in a.ordered_ips
         for s in a.sources
         if (c := a.matrix[s].get(d)) is not None and c.verdict >= ALIVE
     )
     xrows = "".join(
-        f'<tr class="xrow"><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>'
+        f'<tr class="xrow" data-m="{e(inv[d].machine)}"><th>{e(inv[d].short)}</th><td>{e(inv[d].zone)}</td>'
         f"<td>{e(inv[s].short)}</td><td>{e(inv[s].zone)}</td>"
         f"{_flow_row(a, s, d, c, st)}<td></td></tr>"
-        for d in ordered_ips(inv)
+        for d in a.ordered_ips
         for s in a.sources
         if (c := a.matrix[s].get(d)) is not None
         and c.was is not None
@@ -800,6 +848,22 @@ def _pertarget_tab(a: Analysis) -> str:
 def _json(data: object) -> str:
     """JSON safe inside a <script> element."""
     return json.dumps(data).replace("<", "\\u003c")
+
+
+def _deferred(part: str, key: str = "") -> str:
+    """A part of a tab kept as inert, compressed text (gzip, base64), parsed into the page only when opened
+    (report.js build): with thousands of Machines the report stays small and opens fast."""
+    text = base64.b64encode(gzip.compress(part.encode(), mtime=0)).decode()  # mtime=0: same input, same bytes
+    attr = f' data-pane="{key}"' if key else ""
+    return f'<script type="application/x-gzip-base64"{attr}>{text}</script>'
+
+
+def _deferred_tab(body: str, key: str) -> str:
+    """A tab built after the first one is shown (report.js buildTab). Its own deferred panes come last in it
+    (Per source, Per target): they stay beside it, not compressed a second time inside it."""
+    cut = body.find('<script type="application/x-gzip-base64" data-pane=')
+    cut = len(body) if cut < 0 else cut
+    return _deferred(body[:cut], key) + body[cut:]
 
 
 def _graph(data: dict) -> str:
@@ -832,20 +896,22 @@ def _node(a: Analysis, ip: str, multi: set[str]) -> dict:
         "type": h.htype,
         "machine": h.machine,
         "multi": h.machine in multi,
-    }
+    } | ({"why": h.why} if h.why else {})
 
 
-def _palettes(a: Analysis) -> dict:
-    return {"zones": zone_palette(a.inv), "machines": {m: c[1] for m, c in machine_palette(a.inv).items()}}
+def _palettes(a: Analysis) -> str:
+    """Zone and Machine colours, once for every diagram of the report (report_graph.js PAL)."""
+    pal = {"zones": a.zone_palette, "machines": {m: c[1] for m, c in a.machine_palette.items()}}
+    return f'<script type="application/json" id="palettes">{_json(pal)}</script>'
 
 
 def _source_graph(a: Analysis, s: str) -> dict:
     """Per source diagram: the Source in the centre, the Interfaces it reaches in their Zone frames."""
-    inv, multi = a.inv, set(machine_palette(a.inv))
+    inv, multi = a.inv, set(a.machine_palette)
     return {
         "file": f"per-source-{inv[s].short}".replace(" · ", "-"),
+        "narrow": True,  # the tag filter keeps only its tagged targets
         "center": _node(a, s, multi),
-        **_palettes(a),
         "nodes": [
             {**_node(a, d, multi), **_link(a, s, d)} for d, c in a.matrix[s].items() if c.verdict >= ALIVE
         ],
@@ -855,7 +921,7 @@ def _source_graph(a: Analysis, s: str) -> dict:
 def _target_graph(a: Analysis, machine: str, ips: list[str]) -> dict:
     """Per target diagram: the Machine as a frame holding its Interfaces, the Sources reaching them around it
     in their Zone frames (arrows towards the Machine)."""
-    multi = set(machine_palette(a.inv))
+    multi = set(a.machine_palette)
     nodes = []
     for s in a.sources:
         links = [
@@ -866,7 +932,6 @@ def _target_graph(a: Analysis, machine: str, ips: list[str]) -> dict:
     return {
         "file": f"per-target-{machine}",
         "center": {"machine": machine, "ifaces": [_node(a, d, multi) for d in ips]},
-        **_palettes(a),
         "nodes": nodes,
         "inward": True,
     }
@@ -880,16 +945,17 @@ def _persource_tab(a: Analysis) -> str:
     options = "".join(
         f'<optgroup label="{html.escape(m)}">'
         + "".join(
-            f'<option value="src_{hid(s)}">{html.escape(inv[s].short)} ({html.escape(inv[s].zone)})</option>'
+            f'<option value="src_{hid(s)}" data-ip="{s}">'
+            f"{html.escape(inv[s].short)} ({html.escape(inv[s].zone)})</option>"
             for s in ips
         )
         + "</optgroup>"
         for m, ips in by_m.items()
     )
     panes = []
-    for i, s in enumerate(a.sources):
-        panes.append(
-            f'<div class="srcpane sec" id="src_{hid(s)}" style="display:{"block" if i == 0 else "none"}">'
+    for s in a.sources:
+        pane = (
+            f'<div class="srcpane sec" id="src_{hid(s)}">'
             f"<h2>{html.escape(inv[s].short)} "
             f'<span class="tag">{html.escape(inv[s].zone)} · {html.escape(inv[s].htype)} · '
             f"{html.escape(s)}</span>"
@@ -899,6 +965,7 @@ def _persource_tab(a: Analysis) -> str:
             + '<h3>Target details</h3><p class="hint">Click a row with open ports: what each Scan saw on '
             f"each port, and its Port Label.</p>{_source_table_html(s, a)}</div>"
         )
+        panes.append(_deferred(pane, f"src_{hid(s)}"))
     return (
         f'<label class="pick">Source <select id="srcsel" onchange="showSource(this.value)">{options}</select>'
         "</label>" + "".join(panes)
@@ -968,7 +1035,7 @@ def _scans_tab(a: Analysis) -> str:
     inv, srcs = a.inv, a.sources
     head = "".join(f'<th title="{html.escape(inv[s].zone)}">{html.escape(inv[s].short)}</th>' for s in srcs)
     cov_rows = []
-    for d in ordered_ips(inv):
+    for d in a.ordered_ips:
         cells = []
         for s in srcs:
             c = a.matrix[s].get(d)
@@ -1074,13 +1141,18 @@ def _asymmetry_html(a: Analysis) -> str:
     )
 
 
-def _diff_cells(row: Row) -> dict:
+def _diff_cells(row: Row, coverages: dict[str, int]) -> dict:
+    """Each cell's Coverage (t) points into the distinct Coverages of the Diff data, carried once."""
+
+    def coverage(c: Cell) -> int | None:
+        return (
+            coverages.setdefault(json.dumps(c.tested, sort_keys=True), len(coverages))
+            if c.coverage_known
+            else None
+        )
+
     return {
-        d: {
-            "v": VERDICT_NAME[c.verdict],
-            "open": [port_label(p) for p in c.open_ports],
-            "tested": c.tested if c.coverage_known else None,
-        }
+        d: {"v": VERDICT_NAME[c.verdict], "open": [port_label(p) for p in c.open_ports], "t": coverage(c)}
         for d, c in row.items()
         if c.scans
     }
@@ -1088,21 +1160,21 @@ def _diff_cells(row: Row) -> dict:
 
 def _diff_tab(a: Analysis) -> str:
     """Scan Diff, computed in the browser from the embedded observations of every Scan and Source View."""
-    sets, options = [], []
+    sets, options, coverages = [], [], {}
     for src in a.sources:
         h, group = a.inv[src], []
         for label, row in [(f"Source View ({len(a.scans[src])} scans)", a.matrix[src])] + [
             (f"{sc.name} · {sc.started}", a.scan_row(sc)) for sc in a.scans[src]
         ]:
             group.append(f'<option value="{len(sets)}">{html.escape(label)}</option>')
-            sets.append({"label": f"{h.short} — {label}", "cells": _diff_cells(row)})
+            sets.append({"label": f"{h.short} — {label}", "cells": _diff_cells(row, coverages)})
         options.append(
             f'<optgroup label="{html.escape(h.short)} ({html.escape(h.zone)})">{"".join(group)}</optgroup>'
         )
     if len(sets) < 2:
         return _sec("Scan Diff", "<p>Needs at least two Scans.</p>")
     targets = {ip: {"name": h.short, "zone": h.zone} for ip, h in a.inv.items()}
-    data = _json({"sets": sets, "targets": targets})
+    data = _json({"sets": sets, "targets": targets, "tested": [json.loads(k) for k in coverages]})
     select = "".join(options)
     return _sec(
         "Scan Diff",
@@ -1116,10 +1188,21 @@ def _diff_tab(a: Analysis) -> str:
     )
 
 
-def _flows_table(rows: list[list[str]], head: list[str], masked: list[list[str]] | None = None) -> str:
-    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+def _flows_table(
+    rows: list[list[str]],
+    head: list[str],
+    masked: list[list[str]] | None = None,
+    machines: Callable | None = None,
+) -> str:
+    """machines(row index, masked?) -> the target Machine of a flow row, for the tag filter."""
+
+    def tr(i: int, x: bool) -> str:
+        m = f' data-m="{html.escape(machines(i, x))}"' if machines else ""
+        return ('<tr class="xrow"' if x else "<tr") + m + ">"
+
+    body = "".join(tr(i, False) + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for i, r in enumerate(rows))
     xbody = "".join(
-        '<tr class="xrow">' + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in (masked or [])
+        tr(i, True) + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for i, r in enumerate(masked or [])
     )
     return (
         f'<div class="tablewrap"><table><thead><tr>{"".join(f"<th>{h}</th>" for h in head)}'
@@ -1144,12 +1227,12 @@ def _policy_tab(a: Analysis) -> str:
     def zkey(t: tuple) -> tuple:
         return inv[t[0]].zone, inv[t[1]].zone, t
 
-    findings = [flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in sorted(a.findings, key=zkey)]
-    masked_f = [
-        flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in sorted(a.masked_findings, key=zkey)
-    ]
-    undeclared = [flow(s, d, p) for s, d, p in sorted(a.undeclared, key=zkey)]
-    masked_u = [flow(s, d, p) for s, d, p in sorted(a.masked_undeclared, key=zkey)]
+    fs, xfs = sorted(a.findings, key=zkey), sorted(a.masked_findings, key=zkey)
+    us, xus = sorted(a.undeclared, key=zkey), sorted(a.masked_undeclared, key=zkey)
+    findings = [flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in fs]
+    masked_f = [flow(s, d, p) + [e(str(r)), e(r.comment)] for s, d, p, r in xfs]
+    undeclared = [flow(s, d, p) for s, d, p in us]
+    masked_u = [flow(s, d, p) for s, d, p in xus]
     rules = [
         [str(r.line), e(r.src), e(r.dst), e(r.ports_spec), r.action, e(r.comment), str(hits[r.line])]
         + ([] if hits[r.line] else ['<span class="warn">never matched</span>'])
@@ -1176,9 +1259,17 @@ def _policy_tab(a: Analysis) -> str:
         "undeclared, never a Finding.</p>"
         + _sec(
             '<span id="pf">Findings: OPEN flows explicitly denied</span>',
-            _flows_table(findings, side + ["rule", "comment"], masked_f),
+            _flows_table(
+                findings,
+                side + ["rule", "comment"],
+                masked_f,
+                lambda i, x: inv[(xfs if x else fs)[i][1]].machine,
+            ),
         )
-        + _sec('<span id="pu">Undeclared flows</span>', _flows_table(undeclared, side, masked_u))
+        + _sec(
+            '<span id="pu">Undeclared flows</span>',
+            _flows_table(undeclared, side, masked_u, lambda i, x: inv[(xus if x else us)[i][1]].machine),
+        )
         + _sec(
             '<span id="pr">Rules</span>',
             _flows_table(rules, ["line", "src", "dst", "ports", "action", "comment", "flows decided", ""]),
@@ -1232,7 +1323,7 @@ def _tabs(a: Analysis) -> list[tuple[str, str, str, str, Callable[[Analysis], st
         (
             "global",
             "Global view",
-            f"{len(zone_palette(a.inv))} zones",
+            f"{len(a.zone_palette)} zones",
             "diagram, zone and host matrices",
             _global_tab,
         ),
@@ -1274,6 +1365,44 @@ def _group_filter(a: Analysis) -> str:
     )
 
 
+def _tag_filter(a: Analysis) -> str:
+    """The Machine Tag filter (tag_filter.js) and what it recounts (report.js applyTags): every Machine's
+    tags (manual + derived), the target Interfaces reached per Zone pair and per Source, the Pivot Machines,
+    the target of each Finding and undeclared flow. Nothing when no Machine carries a tag."""
+    inv, ips = a.inv, a.ordered_ips
+    idx = {ip: i for i, ip in enumerate(ips)}
+    manual: dict[str, set[str]] = defaultdict(set)
+    for h in inv.values():
+        manual[h.machine] |= {t.strip() for t in h.extra.get("tags", "").split(",") if t.strip()}
+    tags_of = {m: ts | a.derived_tags.get(m, set()) for m, ts in manual.items()}
+    hand = set().union(*manual.values())
+    names = sorted(set().union(*tags_of.values()), key=lambda t: (t not in hand, t))
+    if not names:
+        return ""
+    ti = {t: i for i, t in enumerate(names)}
+    zt: dict[str, set[int]] = defaultdict(set)
+    src = {}
+    for s, row in a.matrix.items():
+        src[s] = [idx[d] for d in ips if (c := row.get(d)) is not None and c.verdict >= ALIVE]
+        for i in src[s]:
+            zt[f"{inv[s].zone}\t{inv[ips[i]].zone}"].add(i)
+    data = {
+        "tags": [[t, t not in hand] for t in names],
+        "ifm": [inv[ip].machine for ip in ips],
+        "zone": [inv[ip].zone for ip in ips],
+        "mt": {m: sorted(ti[t] for t in ts) for m, ts in sorted(tags_of.items()) if ts},
+        "zt": {k: sorted(v) for k, v in sorted(zt.items())},
+        "src": src,
+        "pv": sorted(a.pivots),
+        "fd": [idx[d] for _, d, _, _ in a.findings],
+        "ud": [idx[d] for _, d, _ in a.undeclared],
+    }
+    return (
+        '<div class="tagrow"><div id="tagf"></div></div>'
+        f'<script type="application/json" id="tag-data">{_json(data)}</script>'
+    )
+
+
 def write_html(a: Analysis, out_dir: str) -> str:
     tabs = _tabs(a)
     n_scans = sum(len(v) for v in a.scans.values())
@@ -1283,6 +1412,8 @@ def write_html(a: Analysis, out_dir: str) -> str:
         auto_meta += f" · {n_tags} derived tag(s) from Automations"
     if a.automation_warnings:
         auto_meta += f' · <span class="warn">{html.escape(a.automation_warnings[0])}</span>'
+    if n_joins := len(_joins(a)):
+        auto_meta += f" · {n_joins} Machine(s) joined by machine_names.csv (listed in Pivot Machines)"
     meta = (
         f"{len(a.inv)} targets · {len(a.sources)} Source(s) · {n_scans} Scan(s) · "
         f"{len(a.unknown)} host(s) outside the inventory · {len(a.orphan)} ignored Scan(s)" + auto_meta
@@ -1290,13 +1421,15 @@ def write_html(a: Analysis, out_dir: str) -> str:
     buttons = "".join(
         f'<a class="{"on" if i == 0 else ""}" data-tab="{key}" href="#{key}" '
         f"onclick=\"showTab('{key}');return false\">"
-        f"<b>{title}{f'<span class=n>{count}</span>' if count else ''}</b><span>{desc}</span></a>"
+        f"<b>{title}<span class=n data-cnt={key}>{count}</span></b><span>{desc}</span></a>"
         for i, (key, title, count, desc, _) in enumerate(tabs)
     )
     panes = "".join(
-        f'<section id="tab-{key}" class="pane{" active" if i == 0 else ""}">{render(a)}</section>'
+        f'<section id="tab-{key}" class="pane{" active" if i == 0 else ""}">'
+        f"{render(a) if i == 0 else _deferred_tab(render(a), f'tab-{key}')}</section>"
         for i, (key, _, _, _, render) in enumerate(tabs)
     )
+    tag_filter = _tag_filter(a)
     doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="{FAVICON}">
@@ -1305,8 +1438,8 @@ def write_html(a: Analysis, out_dir: str) -> str:
 <script>if(window.self!==window.top) document.body.classList.add('embed');</script>
 <header class="rhead"><div class="brand">{LOGO_SVG}<span>Seg<b>OWL</b></span></div>
 <div><h1>Network segmentation report</h1><div class="meta">{meta}</div></div></header>
-<div class="rtop"><div class="bigtabs">{buttons}</div>{_excl_toggle(a)}{_group_filter(a)}</div>
-<main>{panes}</main>
+<div class="rtop"><div class="bigtabs">{buttons}</div>{_excl_toggle(a)}{_group_filter(a)}{tag_filter}</div>
+<main><div id="tagnote"></div>{panes}</main>{_palettes(a)}
 <script>{GRAPH_JS}</script>
 <script>{HTML_JS}</script></body></html>"""
     return write_output(out_dir, "report.html", doc)

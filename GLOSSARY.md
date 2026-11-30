@@ -15,8 +15,12 @@ Network segment declared by the auditor in the inventory, representing a segment
 _Avoid_: VLAN, subnet, segment, tier, environment
 
 **Machine**:
-What the inventory names: Interfaces with the same name are one Machine, whatever reality is. The auditor merges or splits Machines by renaming an Interface in the inventory; a name found elsewhere (DNS, a Scan) only proposes. An inventory filled with DNS names does not prove that two different names are two different devices: one device may carry one name per network.
+What the inventory names: Interfaces with the same name, or whose names a Naming Convention or the auditor joins, are one Machine, whatever reality is. The auditor merges or splits Machines by renaming an Interface in the inventory, by declaring a Naming Convention, or by joining or separating two names by hand; a name found elsewhere (DNS, a Scan) only proposes. An inventory filled with DNS names does not prove that two different names are two different devices: one device may carry one name per network.
 _Avoid_: host, server, asset
+
+**Naming Convention**:
+The client's way of naming one Machine's Interfaces per network, declared by the auditor for a Mission as prefixes or suffixes (e.g. `-adm`, `-bck`): `srv001`, `srv001-adm` and `srv001-bck` are one Machine named `srv001`, even when no Interface bears the bare name. Names are compared ignoring case and DNS domain. The inventory keeps every real name and the report shows them; a pair of names the auditor declares distinct is never joined. Purely the auditor's statement: whatever a suffix joins (a host and its BMC included) is one Machine. Optional: worth declaring when the inventory comes from reverse DNS or a DNS zone transfer, where one device shows one name per network, because it reveals Pivot Machines otherwise missed.
+_Avoid_: rule (see Flow Policy), alias (see Interface), identity rule
 
 **Interface**:
 One IP of a Machine, attached to exactly one Zone. A Machine whose Interfaces sit in several Zones spans those Zones.
@@ -36,7 +40,7 @@ The IP the auditor scans from. It is declared before its first Scan, so a Source
 _Avoid_: pivot, origin, source host
 
 **Scan Profile**:
-Named, reusable recipe for a Scan: which ports (Port Groups, explicit ports, top-ports) and which nmap options. Carries no target: targets always come from the inventory, so a Scan Profile holds no client data. Exported as one ready-to-run command per Source, so every Source is scanned the same way.
+Named, reusable recipe for a Scan: which ports (Port Groups, explicit ports, top-ports) and which nmap options. Carries no target: targets always come from the inventory, so a Scan Profile holds no client data. Exported as one ready-to-run command per Source, so every Source is scanned the same way. A Scan Profile states whether it includes UDP: when it does not, the UDP ports its Port Groups bring are left out, so a TCP sweep never silently becomes a UDP Scan.
 _Avoid_: template, preset, scan config
 
 **Port Label**:
@@ -48,7 +52,7 @@ Free-form label on a Machine, assigned by the auditor in the inventory (e.g. win
 _Avoid_: label (overloaded with Port Label), category
 
 **Auditor Kit**:
-Named set of Port Groups, Scan Profiles, Port Labels and portable Automations that an auditor carries from Mission to Mission. Never contains client data (no inventory, no Flow Policy, no Scan, no IP). An Automation is portable when its condition references only ports, states, protocols and Machine Tags, never Zones or Machine names.
+Named set of Port Groups, Scan Profiles, Port Labels and portable Automations that an auditor carries from Mission to Mission. Never contains client data (no inventory, no Flow Policy, no Scan, no IP). An Automation (or a Saved Query) is portable when its condition never names a Zone, a Machine or a Source.
 _Avoid_: library, settings, config
 
 **Scan**:
@@ -95,8 +99,12 @@ Every port observation of this Source → Interface pair was removed by Automati
 ### Automation
 
 **Automation**:
-A named, persistent condition → action entry stored in `automations.ini`. The condition is a boolean expression over observation fields (port, state, protocol, Zone, Machine, Machine Tag). Two action types: **tag** (compute a derived Machine Tag) and **exclude** (remove matching port observations from the analysis). Tag Automations run first, in order, and are **chained**: each one sees the derived tags of the ones above it. Exclusion Automations run second and see all derived tags. An Automation whose condition references only ports, states, protocols and Machine Tags (no Zone or Machine name) is portable and may live in the Auditor Kit.
+A named, persistent condition → action entry stored in `automations.ini`. The condition is a boolean expression over observation fields: `port` (or a Port Group, `port = @admin`), `state`, `protocol`, `zone` (the Interface's Zone), `machine`, `tag` (Machine Tag), `source` (the Source, name or IP), `from` (the Source's Zone), `policy` (the Flow Policy verdict of an OPEN observation: allow, deny, undeclared), `cross` (Interface and Source in different Zones) and `pivot` (OPEN on a Pivot Machine); combined with `and`, `or`, `not`, parentheses and `has(…)`. Two action types: **tag** (compute a derived Machine Tag) and **exclude** (remove matching port observations from the analysis). Tag Automations run first, in order, and are **chained**: each one sees the derived tags of the ones above it. Exclusion Automations run second and see all derived tags. An Automation whose condition names no Zone, Machine or Source (`zone`, `machine`, `source`, `from`) is portable and may live in the Auditor Kit.
 _Avoid_: rule (see Flow Policy), filter
+
+**Saved Query**:
+A named condition, in the same language as an Automation's, that selects port observations and draws them live as a diagram: the Sources, the Interfaces and the flows they observed. Read-only: it changes neither tags nor observations.
+_Avoid_: view (see Source View), filter, report
 
 ### Result
 
@@ -105,7 +113,7 @@ Observed flow that the Flow Policy explicitly denies. Without a Flow Policy ther
 _Avoid_: vulnerability, violation
 
 **Pivot Machine**:
-A Machine spanning at least two Zones that a Source reaches with an OPEN verdict: whoever holds it rebounds from the Source's Zone into the Machine's other Zones. Only the Machines the inventory declares are found: a device known under two names is missed, so the list is never exhaustive.
+A Machine spanning at least two Zones that a Source reaches with an OPEN verdict: whoever holds it rebounds from the Source's Zone into the Machine's other Zones. Only the Machines the inventory and the Naming Conventions declare are found: a device known under two names no convention joins is missed, so the list is never exhaustive.
 _Avoid_: bastion, jump host, bridge
 
 **Port Group**:

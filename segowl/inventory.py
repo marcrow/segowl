@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import sys
 from dataclasses import dataclass, field
 
@@ -19,10 +20,12 @@ class Host:
     htype: str
     name: str
     extra: dict[str, str] = field(default_factory=dict)  # free columns (owner, criticality...), no logic
+    joined: str = ""  # Machine name from machine_names.csv when it differs from the real name (ADR 0006)
+    why: str = ""  # why it is in its joined Machine ("suffix -adm", "same-machine, line 4"), "" if named so
 
     @property
     def machine(self) -> str:
-        return self.name or self.ip
+        return self.joined or self.name or self.ip
 
     @property
     def short(self) -> str:
@@ -64,7 +67,29 @@ def load_inventory(path: str, text: str | None = None) -> Inventory:
         )
     if not hosts:
         sys.exit(f"[!] No host loaded from {path} (expected: ip;zone;type;name)")
+    if text is None:
+        _join_machines(hosts, os.path.join(os.path.dirname(path), "machine_names.csv"))
     return hosts
+
+
+def _join_machines(inv: Inventory, path: str) -> None:
+    """Apply the Mission's machine_names.csv, next to the inventory: joined names share one Machine, and its
+    manual tags add up (in memory only: the inventory file keeps every real name, ADR 0006)."""
+    if not os.path.isfile(path):
+        return
+    from segowl import machine_names
+
+    res = machine_names.load(path, {h.name for h in inv.values() if h.name})
+    tags: dict[str, list[str]] = {}
+    for h in inv.values():
+        if h.name:
+            m = res.machine_of[h.name]
+            h.joined, h.why = ("" if m == h.name else m), res.machines[m].names[h.name]
+        tags.setdefault(h.machine, []).extend(t.strip() for t in h.extra.get("tags", "").split(","))
+    joined = {h.joined for h in inv.values() if h.joined}
+    for h in inv.values():
+        if h.machine in joined and (merged := ",".join(t for t in dict.fromkeys(tags[h.machine]) if t)):
+            h.extra["tags"] = merged
 
 
 def extra_columns(inv: Inventory) -> list[str]:

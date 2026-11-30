@@ -3,6 +3,10 @@
 `report/report.html` is one self-contained file: it opens without network, on the client's offline machine
 too. It is regenerated whenever a Mission file changes, by hand or from the app.
 
+It opens on the Global view at once, even with thousands of Machines; the other tabs, each Source and each
+Machine are unpacked when opened. That needs JavaScript and a browser from 2023 on (Chrome / Edge 80+,
+Firefox 113+, Safari 16.4+).
+
 ## Verdicts
 
 The verdict of a Source → Interface pair, from most permissive to most closed:
@@ -47,6 +51,22 @@ Machine has its own colour; single-interface Machines stay white.
 The **Port Group** chips filter every tab at once. Matrix cells show in a tooltip the Scans behind their
 verdict. The **Show exclusions** toggle reveals excluded ports and masked Findings greyed out in every table
 (state saved in localStorage). Diagrams, Pivot cards and Diff are not affected.
+
+**Machine Tags** narrows every tab to the flows whose **target** Machine carries all the tags you type
+(`#windows #admin`: AND, manual and derived tags alike; the list says how many Machines each tag would
+leave, a tag leaving none is greyed). The tab cards read "n of m"; Per target, Pivot Machines and the Flow
+Policy tables keep the tagged Machines only; Per source keeps each Source's tagged targets and hides a Source
+reaching none; the host matrix keeps their columns; the Zone matrix and the global diagram are recounted
+("2 of 9"), a Zone pair reaching no tagged target fades. Scans and Diff describe the Scans themselves: they
+are not narrowed, and say so. The cyan underline of the top bar shows a tag filter is on (amber: a Port
+Group; both combine). It works offline and is not remembered: reopening the file shows everything.
+
+**Joined Machines**: when the Mission's `machine_names.csv` joins several names into one Machine (see
+[Machine names](machine-names.md)), the report header counts the joins, and the Pivot Machines tab lists
+each joined Machine with its real names and what joined them (`srv001 · srv001-adm (suffix -adm)`,
+`old-box-17 (same-machine, line 4)`): the reader checks every join without the Mission folder. The Pivot
+card, the Per target pane (its picker finds a Machine by any of its real names) and the diagram tooltips
+repeat them.
 
 **Derived tags** from [Automations](automations.md) appear as extra columns in the inventory tables (Global
 view, Per source, Per target) alongside manual tags. When exclusion Automations mask open observations, the

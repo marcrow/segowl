@@ -12,6 +12,8 @@ How SegOWL is built, and why. For contributors and the curious; the auditor's si
   ([0001](0001-source-view-most-permissive-wins.md))
 - **The auditor decides.** Only an explicit deny makes a Finding; a name from DNS or a Scan only proposes.
   ([0002](0002-flow-policy-undeclared-by-default.md))
+- **Real names are kept.** One device known under several names is joined at analysis time, never by rewriting
+  the inventory. ([0006](0006-naming-convention-merges-at-analysis.md))
 - **No client data in a kit.** Scan Profiles carry no target, kits carry no inventory, policy or IP: a method
   can be shared safely.
 

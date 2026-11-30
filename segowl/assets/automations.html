@@ -4,26 +4,6 @@
 .aform label{font-size:13px;color:var(--slate);margin-bottom:2px;display:block}
 .aform .full{grid-column:1/-1}
 .aform input,.aform select{width:100%;box-sizing:border-box}
-/* syntax-highlighted condition display (overlaid on the input) */
-.cond-wrap{position:relative;font-family:ui-monospace,monospace;font-size:13px}
-.cond-wrap input{font-family:inherit;font-size:inherit;background:transparent;position:relative;z-index:2;
-  caret-color:var(--ink);color:transparent;width:100%;box-sizing:border-box}
-.cond-hl{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;z-index:1;
-  padding:6px 9px;white-space:pre;overflow:hidden;border:1px solid transparent;border-radius:6px}
-.cond-hl .f{color:#1565c0;font-weight:600}
-.cond-hl .op{color:#8d6e63}
-.cond-hl .v{color:#2e7d32}
-.cond-hl .l{color:#7c4dff;font-weight:600}
-.cond-hl .p{color:#b71c1c;font-weight:700}
-.cond-hl .err{text-decoration:wavy underline #dc2626}
-/* autocomplete dropdown */
-.cond-dd{position:absolute;left:0;right:0;top:100%;z-index:20;background:#fff;
-  border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.1);
-  max-height:200px;overflow-y:auto;display:none;margin-top:2px}
-.cond-dd.on{display:block}
-.cond-dd div{padding:5px 10px;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:8px}
-.cond-dd div:hover,.cond-dd div.sel{background:var(--mist)}
-.cond-dd .cat{font-size:10px;color:var(--slate);min-width:48px;text-align:right;opacity:.7}
 /* editor actions */
 .abtns{display:flex;gap:8px;align-items:center;margin-top:8px}
 .abtns .muted{flex:1}
@@ -86,9 +66,14 @@
               <td style="padding:3px 0"><code>port</code> <span style="opacity:.6">(1–65535)</span>,
                 <code>state</code> <span style="opacity:.6">(open, closed, filtered, unfiltered)</span>,
                 <code>protocol</code> <span style="opacity:.6">(tcp, udp)</span>,
-                <code>zone</code>, <code>machine</code>, <code>tag</code></td></tr>
+                <code>zone</code> <span style="opacity:.6">(the Interface's)</span>, <code>machine</code>, <code>tag</code>,
+                <code>source</code> <span style="opacity:.6">(name or IP)</span>, <code>from</code> <span style="opacity:.6">(the Source's Zone)</span>,
+                <code>policy</code> <span style="opacity:.6">(allow, deny, undeclared: OPEN flows)</span>,
+                <code>cross</code>, <code>pivot</code> <span style="opacity:.6">(true, false)</span></td></tr>
+          <tr><td style="padding:3px 10px 3px 0;vertical-align:top;white-space:nowrap;color:var(--slate)">Port Groups</td>
+              <td style="padding:3px 0"><code>port = @admin</code>: the port is in the Port Group (Mission or shipped)</td></tr>
           <tr><td style="padding:3px 10px 3px 0;vertical-align:top;white-space:nowrap;color:var(--slate)">Operators</td>
-              <td style="padding:3px 0"><code>=</code> <code>!=</code> <code>and</code> <code>or</code> <code>(</code><code>)</code></td></tr>
+              <td style="padding:3px 0"><code>=</code> <code>!=</code> <code>and</code> <code>or</code> <code>not</code> <code>(</code><code>)</code></td></tr>
           <tr><td style="padding:6px 10px 3px 0;vertical-align:top;white-space:nowrap;color:var(--slate);border-top:1px solid var(--line)"><code>has(…)</code></td>
               <td style="padding:6px 0 3px;border-top:1px solid var(--line)">Machine-level: true when <b>any</b> observation of the Machine matches the inner condition. Use it for AND between ports.</td></tr>
           <tr><td></td>
@@ -131,55 +116,14 @@
 </div>
 </div>
 </main>
+<script src="/static/cond_editor.js"></script>
 <script>
 let D = {fp: "", automations: []}, CTX = {zones: [], machines: [], tags: []};
 let editing = null;
 
-// ---------------------------------------------------------------- syntax highlighting
-const FIELDS = ["port", "state", "protocol", "zone", "machine", "tag"];
-const OPS = ["=", "!="];
-const LOGIC = ["and", "or"];
-const FUNCS = ["has"];
-const STATE_VALS = ["open", "closed", "filtered", "unfiltered"];
-const PROTO_VALS = ["tcp", "udp"];
-const COMMON_PORTS = ["22", "80", "443", "445", "3389", "8080", "8443", "53", "25", "110", "143", "993", "995", "3306", "5432", "1433", "27017", "6379", "9200"];
-
-function hlTokenize(text) {
-  const out = [];
-  let i = 0, n = text.length;
-  while (i < n) {
-    if (text[i] === " " || text[i] === "\t") { out.push({t: text[i], k: "s"}); i++; continue; }
-    if (text[i] === "(") { out.push({t: "(", k: "p"}); i++; continue; }
-    if (text[i] === ")") { out.push({t: ")", k: "p"}); i++; continue; }
-    if (text[i] === '"') {
-      let j = text.indexOf('"', i + 1);
-      if (j < 0) j = n;
-      out.push({t: text.slice(i, j + 1), k: "v"});
-      i = j + 1; continue;
-    }
-    if (text.slice(i, i + 2) === "!=") { out.push({t: "!=", k: "op"}); i += 2; continue; }
-    if (text[i] === "=") { out.push({t: "=", k: "op"}); i++; continue; }
-    let j = i;
-    while (j < n && !" \t\"()=".includes(text[j]) && text.slice(j, j + 2) !== "!=") j++;
-    const w = text.slice(i, j);
-    const low = w.toLowerCase();
-    if (FIELDS.includes(low)) out.push({t: w, k: "f"});
-    else if (LOGIC.includes(low)) out.push({t: w, k: "l"});
-    else if (FUNCS.includes(low)) out.push({t: w, k: "f"});
-    else out.push({t: w, k: "v"});
-    i = j;
-  }
-  return out;
-}
-
-function updateHL() {
-  const text = $("#acond").value;
-  if (!text) { $("#hl").innerHTML = ""; return; }
-  const tokens = hlTokenize(text);
-  $("#hl").innerHTML = tokens.map(t =>
-    t.k === "s" ? t.t : `<span class="${t.k}">${esc(t.t)}</span>`
-  ).join("");
-}
+// ---------------------------------------------------------------- condition editor (cond_editor.js)
+const CE = condEditor($("#acond"), $("#hl"), $("#cdd"), () => CTX);
+const updateHL = () => CE.update();
 
 // ---------------------------------------------------------------- list
 function render() {
@@ -291,92 +235,6 @@ async function doTest() {
   $("#testres").hidden = false;
 }
 
-// ---------------------------------------------------------------- context-aware autocomplete
-function condContext() {
-  const v = $("#acond").value;
-  const allToks = hlTokenize(v).filter(t => t.k !== "s");
-  const partial = v.endsWith(" ") || !v.length ? "" : (allToks.length ? allToks.pop().t : "");
-  const tokens = allToks.map(t => t.t);
-  let pos = 0;
-  for (const t of tokens) {
-    if ((pos === 0 || pos === 4) && LOGIC.includes(t.toLowerCase())) { pos = 1; continue; }
-    if (pos === 0 || pos === 1 || pos === 4) { pos = 2; continue; }
-    if (pos === 2) { pos = 3; continue; }
-    if (pos === 3) { pos = 4; continue; }
-  }
-  let currentField = null;
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    if (FIELDS.includes(tokens[i].toLowerCase())) { currentField = tokens[i].toLowerCase(); break; }
-    if (LOGIC.includes(tokens[i].toLowerCase())) break;
-  }
-  return {pos, partial: partial.toLowerCase(), raw: partial, currentField, before: v, tokens};
-}
-
-function suggestions() {
-  const {pos, partial, currentField} = condContext();
-  let items = [];
-  if (pos === 0) {
-    items = [...FIELDS.map(f => ({t: f, cat: "field"})), {t: "has(", cat: "func"}];
-  } else if (pos === 4) {
-    items = LOGIC.map(l => ({t: l, cat: "logic"}));
-  } else if (pos === 1) {
-    items = [...FIELDS.map(f => ({t: f, cat: "field"})), {t: "has(", cat: "func"}];
-  } else if (pos === 2) {
-    items = OPS.map(o => ({t: o, cat: "op"}));
-  } else if (pos === 3) {
-    if (currentField === "port") items = COMMON_PORTS.map(p => ({t: p, cat: "port"}));
-    else if (currentField === "state") items = STATE_VALS.map(s => ({t: s, cat: "state"}));
-    else if (currentField === "protocol") items = PROTO_VALS.map(p => ({t: p, cat: "protocol"}));
-    else if (currentField === "zone") items = CTX.zones.map(z => ({t: z.includes(" ") ? `"${z}"` : z, cat: "zone"}));
-    else if (currentField === "machine") items = CTX.machines.map(m => ({t: m.includes(" ") ? `"${m}"` : m, cat: "machine"}));
-    else if (currentField === "tag") items = CTX.tags.map(t => ({t: t, cat: "tag"}));
-  }
-  if (partial) items = items.filter(i => i.t.toLowerCase().startsWith(partial) && i.t.toLowerCase() !== partial);
-  return items.slice(0, 12);
-}
-
-let ddSel = -1;
-function showDD() {
-  updateHL();
-  const items = suggestions();
-  const dd = $("#cdd");
-  if (!items.length) { dd.classList.remove("on"); return; }
-  ddSel = -1;
-  dd.innerHTML = items.map((it, i) =>
-    `<div data-i="${i}" data-v="${esc(it.t)}"><span class="cat">${esc(it.cat)}</span>${esc(it.t)}</div>`
-  ).join("");
-  dd.classList.add("on");
-  dd.querySelectorAll("div").forEach(d => {
-    d.onmousedown = e => { e.preventDefault(); pickDD(+d.dataset.i); };
-  });
-}
-
-function pickDD(i) {
-  const dd = $("#cdd");
-  const el = dd.children[i];
-  if (!el) return;
-  const val = el.dataset.v;
-  const {before: v, raw} = condContext();
-  const inp = $("#acond");
-  const prefix = raw ? v.slice(0, v.length - raw.length) : v;
-  inp.value = prefix + val + " ";
-  dd.classList.remove("on");
-  updateHL();
-  inp.focus();
-}
-
-function ddNav(e) {
-  const dd = $("#cdd");
-  if (!dd.classList.contains("on")) return;
-  const items = dd.querySelectorAll("div");
-  if (e.key === "ArrowDown") { e.preventDefault(); ddSel = Math.min(ddSel + 1, items.length - 1); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); ddSel = Math.max(ddSel - 1, 0); }
-  else if (e.key === "Enter" && ddSel >= 0) { e.preventDefault(); pickDD(ddSel); return; }
-  else if (e.key === "Escape") { dd.classList.remove("on"); return; }
-  else return;
-  items.forEach((d, j) => d.classList.toggle("sel", j === ddSel));
-}
-
 // ---------------------------------------------------------------- visual builder
 function addClause(field, op, value, logic) {
   const div = document.createElement("div");
@@ -407,8 +265,8 @@ function syncTextToVisual() {
   $("#clauses").innerHTML = "";
   const text = $("#acond").value.trim();
   if (!text) { addClause("port", "=", ""); return; }
-  if (/[()]/.test(text)) {
-    toast("Parenthesised conditions: use text mode");
+  if (/[()]/.test(text) || /(^|\s)not\s/i.test(text)) {
+    toast("Parentheses and not: use text mode");
     setMode(true);
     return;
   }
@@ -445,10 +303,6 @@ $("#dconfirm").onclick = doDelete;
 $("#aaction").onchange = toggleTagRow;
 $("#saveb").onclick = doSave;
 $("#testb").onclick = doTest;
-$("#acond").oninput = showDD;
-$("#acond").onfocus = showDD;
-$("#acond").onblur = () => setTimeout(() => $("#cdd").classList.remove("on"), 150);
-$("#acond").onkeydown = ddNav;
 $("#totext").onclick = () => setMode(true);
 $("#tovisual").onclick = () => setMode(false);
 $("#addclause").onclick = () => { addClause("port", "=", "", $("#clauses").children.length ? "and" : null); };

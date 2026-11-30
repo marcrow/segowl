@@ -33,8 +33,6 @@ select,input[type=search],input[type=text]{border:1px solid #c3cad6;border-radiu
 select:focus,input:focus{outline:2px solid var(--cyan2);border-color:var(--cyan)}
 input[type=checkbox]{accent-color:var(--navy);width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 0}
 .pick{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin:10px 0 4px}
-.chk{display:inline-flex;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 7px;cursor:pointer;font-size:12.5px}
-.chk:has(input:not(:checked)){opacity:.5;text-decoration:line-through}
 .hint{font-size:12px;color:var(--slate);margin:4px 0 10px}
 .muted{color:var(--slate)}.small{font-size:12px}
 h2{font-size:16px;margin:22px 0 8px;}
@@ -72,8 +70,6 @@ table.fit td.cmd{min-width:0;}
 /* Two colour codes, never mixed. The Flow Policy: red / amber / green, always with its icon. The verdict: one
    navy hue, darker = more open. */
 :root{--v-open:#1d4f86;--v-reach:#6f9fd0;--v-alive:#c3d9ef;--deny:#dc2626;--undeclared:#f59e0b;--allow:#16a34a}
-.pg{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-style:normal;font-size:10px;font-weight:800;color:#fff;margin-right:4px;vertical-align:-2px;font-family:-apple-system,Segoe UI,Roboto,sans-serif;flex:none}
-.pg-deny{background:var(--deny)}.pg-undeclared{background:var(--undeclared);color:#3b2600}.pg-allow{background:var(--allow)}
 .vb{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600}
 .vb.v-open{background:var(--v-open);color:#fff}.vb.v-reach{background:var(--v-reach);color:var(--navy)}.vb.v-alive{background:var(--v-alive);color:#1e3a5f}
 .vb.v-block{background:#e9edf2;color:#5a6678}.vb.v-none{border:1px dashed #c9d2dd;color:#8994a3}.vb.v-excluded{background:#f5f0ff;color:#7c3aed;border:1px dashed #c4b5fd}
@@ -124,33 +120,6 @@ td.lab{white-space:normal;max-width:380px}
 .tile b{font-size:22px;margin-right:4px}.tile small{flex-basis:100%;color:var(--slate);font-size:11.5px}
 .tile.t-deny{border-left:4px solid var(--deny)}.tile.t-undeclared{border-left:4px solid var(--undeclared)}.tile.t-allow{border-left:4px solid var(--allow);cursor:default}
 a.tile[onclick*="scroll"]:hover{border-color:var(--cyan)}
-/* network diagrams (report_graph.js, Cytoscape) */
-.graph{margin:8px 0 4px}
-.gbar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12.5px;margin-bottom:6px}
-.gzones{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.gzones b{color:var(--slate);margin-right:2px}
-.gzones .sw{display:inline-block;width:11px;height:11px;border-radius:3px;border:2px solid;margin-right:5px}
-.gact{margin-left:auto;display:flex;gap:6px;align-items:center}.gact .pick{margin:0;font-weight:600;font-size:12.5px}
-.gopts{border:1px solid var(--line);border-radius:8px;background:#f8fafc;margin-bottom:6px}
-.gopts summary{cursor:pointer;padding:6px 10px;font-size:12px;color:var(--slate);font-weight:600}
-.ggroups{display:flex;flex-wrap:wrap;gap:10px 30px;padding:2px 12px 10px}
-.ggroups fieldset{border:0;margin:0;padding:0;font-size:12.5px;display:flex;flex-direction:column;gap:3px;min-width:0}
-.ggroups legend{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--slate);font-weight:700;margin-bottom:4px;padding:0}
-.ggroups label{display:flex;gap:6px;align-items:center;cursor:pointer}
-.ggroups .hint{font-size:11px;line-height:1.35;margin:2px 0 0;max-width:260px}
-.ggroups .gsnap+.hint{width:0;min-width:100%;max-width:none}  /* under the tiles: as wide as they are, never wider */
-.gwrap{position:relative}
-.gcy{width:100%;height:calc(100vh - 250px);min-height:560px;border:1px solid var(--line);border-radius:10px;background:#fff}
-.gtip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 16px rgba(11,31,51,.14);padding:8px 10px;font-size:12px;max-width:340px;display:none;z-index:5;line-height:1.45}
-.gtip h4{margin:0 0 4px;font-size:13px;color:var(--navy)}.gtip .k{color:var(--slate)}
-.gmenu{position:absolute;z-index:50;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(11,31,51,.18);padding:8px;font-size:11.5px}
-.gmenu b{display:block;padding:0 2px 6px;color:var(--navy)}
-.gsnap{display:grid;grid-template-columns:repeat(3,auto);gap:4px}
-.gsnap button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid transparent;background:none;padding:5px 6px;border-radius:6px;color:#33415c;cursor:pointer}
-.gsnap svg{fill:#e8eef6;stroke:#6B7C93;stroke-width:1.2}.gsnap svg text{fill:#33415c}
-.gsnap button:hover{background:#f0fbff;border-color:#bfe9f7}.gsnap button.on{background:#e6f8ff;border-color:#00C8FF}.gsnap button.on svg{fill:#bfefff;stroke:#0B1F33}
-.gsnap svg .src{fill:#0B1F33;stroke:none}
-.gact .gsnap,.ggroups .gsnap{display:flex;flex-wrap:wrap;gap:2px}
-.gact .gsnap button,.ggroups .gsnap button{padding:3px 5px;font-size:10.5px;font-weight:400;max-width:78px;text-align:center;line-height:1.15}
 .mbar{display:inline-block;width:14px;height:12px;border:1px solid #3a4e9d;border-left:4px solid #3a4e9d;border-radius:2px;background:#f3f4fa}
 /* Per target */
 .pick input[type=search]{width:320px;font-weight:400}
@@ -193,3 +162,11 @@ body.show-excluded .xrow{display:table-row;opacity:.5;text-decoration:line-throu
 /* When show-excluded is active, dim the EXCLUDED cells slightly to signal they are restored */
 body.show-excluded :is(.mx td,.lt).v-excluded{opacity:.7}
 body.show-excluded .vb.v-excluded{opacity:.75}
+/* Machine Tag filter (tag-filter 02): narrows the flow targets of every tab but Scans and Diff */
+.bigtabs .n:empty{display:none}.bigtabs .n .of{color:#0077a3;font-weight:600}
+.notn{font-size:10.5px;background:#eef1f6;color:#5a6678;border-radius:4px;padding:0 5px;margin-left:6px}
+.tagrow{flex:1 1 100%}
+body.tagged .rtop{box-shadow:inset 0 -3px 0 var(--cyan)}
+body.grp.tagged .rtop{box-shadow:inset 0 -3px 0 var(--amber),inset 0 -6px 0 var(--cyan)}
+.tagoff{display:none!important}
+td.tag0{opacity:.35}small.tagof{display:block;font-size:10.5px;color:#0077a3;font-weight:600}

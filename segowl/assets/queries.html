@@ -1,0 +1,69 @@
+<!-- SegOWL — Saved Queries page body (saved-query 03), wrapped by app.page(). Validated prototype: variant A. -->
+<link rel="stylesheet" href="/static/graph.css">
+<style>
+.sqgrid{display:grid;grid-template-columns:260px minmax(0,1fr);gap:14px;align-items:start}
+.sqside{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;position:sticky;top:8px;max-height:calc(100vh - 140px);overflow:auto}
+.sqside h4{margin:8px 6px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--slate)}
+.sq{padding:7px 8px;border-radius:7px;cursor:pointer;border:1px solid transparent}
+.sq:hover{background:#f6fbff}.sq.on{background:#eefbff;border-color:#bfe9f7}
+.sq .n{font-weight:600;font-size:13px}.sq code{display:block;font-size:11px;color:var(--slate);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sqside .none{font-size:12px;color:var(--slate);padding:2px 8px}
+.qbar{display:flex;gap:8px;align-items:center}.qbar .cond-wrap{flex:1}
+.qbar input{width:100%;padding:8px 10px}.qbar .cond-hl{padding:8px 10px}
+.qbar input.bad{border-color:var(--red);box-shadow:0 0 0 2px #fde8e8}
+.qerr{color:var(--red);font-size:12.5px;min-height:18px;margin-top:4px}.qerr .stale{color:var(--slate)}
+.qfields{font-size:11.5px;color:var(--slate);display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.qfields code{cursor:pointer;background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 5px;color:#1565c0}
+.qfields code.g{color:#00796b}.qfields code:hover{border-color:var(--cyan)}
+.stats{font-size:12.5px;color:#33415c;display:flex;gap:14px;align-items:center;margin:8px 0 6px;flex-wrap:wrap}
+.stats b{font-size:15px;color:var(--navy)}.stats .dense{color:#7a4a00;background:#fff3d6;border-radius:4px;padding:0 6px}
+.legend{display:flex;gap:10px;font-size:11.5px;color:var(--slate);margin-left:auto}.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:3px}
+.srcs{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+.chip{border:1px solid #c3cad6;background:#fff;border-radius:8px;padding:4px 11px;font-size:12.5px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip:hover{border-color:var(--cyan)}.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}.chip:disabled{opacity:.45;cursor:default}
+.sqempty{background:#fff;border:1px solid var(--line);border-radius:10px;padding:60px 20px;text-align:center;color:var(--slate)}
+.gcy{height:calc(100vh - 420px);min-height:420px}
+#g .gopts{border-color:#bfe9f7;background:#f0fbff}#g .gopts summary{color:var(--navy)}  /* findable: the Sources option is in it */
+.info{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;margin-top:8px}
+.info .x{float:right;cursor:pointer;color:var(--slate)}
+details.matches{margin-top:10px}details.matches summary{cursor:pointer;font-weight:600;font-size:13px;margin-bottom:6px}
+.tblw{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+table.m{border-collapse:collapse;width:100%;font-size:12px}table.m td,table.m th{padding:3px 7px;border-bottom:1px solid #edf1f5;text-align:left}
+table.m th{position:sticky;top:0;background:var(--mist);z-index:1}table.m tr:hover td{background:#eefbff}
+td.mono{font-family:ui-monospace,monospace}
+.pol{font-size:11px;font-weight:700;border-radius:4px;padding:0 5px;white-space:nowrap}
+.pol.deny{background:#fde8e8;color:#b91c1c}.pol.undeclared{background:#fff3d6;color:#7a4a00}.pol.allow{background:#e6f7ec;color:#14532d}
+.st{font-size:11px;color:var(--slate)}.st.open{color:#14532d;font-weight:600}
+</style>
+<main>
+<h2>Saved Queries</h2><p class="sub">Type a condition, in the Automations language: the diagram follows, with the Sources,
+the Interfaces and the flows it matches. Read-only: nothing changes in the Mission. Save the useful ones.</p>
+<div class="sqgrid">
+  <div class="sqside"><h4>From the Auditor Kit</h4><div id="kitq"></div><h4>This Mission</h4><div id="misq"></div>
+    <div style="padding:8px 6px"><button class="btn" id="new">+ New query</button></div></div>
+  <div style="min-width:0">
+    <div class="card" style="margin:0 0 8px">
+      <div class="qbar"><div class="cond-wrap"><div class="cond-hl" id="hl"></div>
+        <input type="text" id="q" spellcheck="false" autocomplete="off" placeholder="state = open and policy = undeclared"><div class="cond-dd" id="cdd"></div></div>
+        <button class="btn" id="upd" style="display:none"></button><button class="btn pri" id="save">Save as…</button></div>
+      <div class="qerr" id="qerr"></div><div class="qfields" id="fields"></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="srcs" id="srcs"></div>
+    <div class="sqempty" id="empty">Type a condition, or pick a saved query.</div>
+    <div class="graph" id="g"></div>
+    <div class="info" id="info" hidden></div>
+    <details class="matches" open><summary id="msum">Matches</summary><div class="tblw" id="tbl"></div></details>
+  </div>
+</div>
+<div class="mback" id="savebg"><div class="modal" style="max-width:460px">
+  <div class="top"><img src="/static/logo.svg" alt=""><div><div class="small" style="opacity:.7">Saved Query</div><h3>Save this query</h3></div>
+    <button class="x" id="savex">✕</button></div>
+  <div class="bd"><p><code id="savecond"></code></p>
+    <label class="small muted">Name</label><input type="text" id="savename" style="width:100%" placeholder="e.g. RDP open from Users">
+    <p class="small" id="saveport"></p></div>
+  <div class="ft"><button class="btn" id="savecancel">Cancel</button><button class="btn pri" id="saveok">Save</button></div>
+</div></div>
+</main>
+<script src="/static/cytoscape.min.js"></script><script src="/static/report_graph.js"></script>
+<script src="/static/cond_editor.js"></script><script src="/static/app_queries.js"></script>

@@ -17,7 +17,7 @@ function draw() {
     + D.profiles.map((p, i) => [p, i]).filter(([p]) => !q || [p.name, p.description, p.options, p.ports].join(" ").toLowerCase().includes(q)).map(([p, i]) => `<tr>
       <td><b>${esc(p.name)}</b></td>
       <td class="pdesc" data-desc="${i}">${descEdit === i ? `<textarea id="dedit" rows="3" style="width:100%">${esc(p.description)}</textarea><div class="small muted">Enter save · Esc cancel</div>` : p.description ? esc(p.description) : `<span class="muted">+ say what this profile is for</span>`}</td>
-      <td>${portChips(p.ports, "p" + i)}</td><td><code class="small">${esc(p.options)}</code></td>
+      <td>${portChips(p.ports, "p" + i)}${p.udp === false ? ` <span class="pill udp" title="Include UDP is off: UDP ports and -sU are dropped">TCP only</span>` : ""}</td><td><code class="small">${esc(p.options)}</code></td>
       <td class="small">${p.imported ? `${p.imported} Source(s)` : `<span class="muted">none yet</span>`}</td>
       <td style="white-space:nowrap">${delRow === i ? `<span class="small">Delete ${esc(p.name)}?${p.imported ? " Its Scans stay." : ""} </span><button class="btn sm pri" data-pa="delok" data-i="${i}">Delete</button> <button class="btn sm" data-pa="delno">Cancel</button>`
         : `<a class="btn sm pri" href="/scans?profile=${encodeURIComponent(p.name)}">Open in Scans</a> <button class="btn sm" data-pa="dup" data-i="${i}">Duplicate</button> <button class="btn sm" data-pa="del" data-i="${i}">Delete</button>`}</td></tr>`).join("")

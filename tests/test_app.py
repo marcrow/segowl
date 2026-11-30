@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from segowl import kits
+from segowl import scan_profiles as sp
 from segowl.app import Conflict, Mission, add_user, fingerprint, make_server, save_file
 from segowl.inventory import load_inventory
 from segowl.policy import load_policy
@@ -122,6 +123,33 @@ def test_zone_and_machine_renames_rewrite_inventory_and_policy(mission):
     with pytest.raises(Conflict):  # stale fingerprints: nothing is rewritten
         mission.rename("zone", "dmz", "x", before["fp"])
     assert "dmz;" in mission.text("inventory.csv")
+
+
+def test_a_zone_rename_leaves_the_report_identical_but_for_the_name(mission, as_built):
+    from segowl import cli
+
+    (mission.path / "automations.ini").write_text(
+        "[in data]\naction = tag\ncondition = zone = data and state = open\ntag = data\n"
+    )
+    (mission.path / "scan_targeting.csv").write_text("profile;zones;tags;combine\nquick;data,dmz;;or\n")
+
+    def report() -> str:
+        cli.run(cli.parse_args([str(mission.path)]))
+        return as_built((mission.path / "report" / "report.html").read_text(encoding="utf-8"))
+
+    before = report()
+    r = mission.rename("zone", "data", "data2", mission.inventory()["fp"])  # keeps its place in Zone order
+    assert "1 Automation condition(s), 1 Scan targeting(s)" in r["message"]
+    assert "condition = zone = data2 and state = open\ntag = data\n" in mission.text("automations.ini")
+    assert "quick;data2,dmz;;or" in mission.text("scan_targeting.csv")
+    assert report().replace("data2", "data") == before
+
+
+def test_renaming_a_zone_to_an_existing_one_changes_no_file(mission):
+    before = {f.name: f.read_bytes() for f in mission.path.iterdir() if f.is_file()}
+    with pytest.raises(ValueError, match="dmz already exists"):
+        mission.rename("zone", "data", "dmz", mission.inventory()["fp"])
+    assert {f.name: f.read_bytes() for f in mission.path.iterdir() if f.is_file()} == before
 
 
 def test_saving_without_zones_file_keeps_the_mission_cli_identical(mission):
@@ -449,6 +477,7 @@ def test_old_urls_redirect_and_every_screen_is_linked_from_every_page(served):
         "/scans",
         "/automations",
         "/policy",
+        "/queries",
         "/report",
     ]
     for url in screens:
@@ -461,9 +490,12 @@ def test_kit_tab_says_which_known_kit_the_mission_copies(mission, tmp_path):
     mission = Mission(mission.path, tmp_path / "cfg")
     assert mission.kit_match() == "no kit file: shipped defaults"
     shutil.copy(kits.SHIPPED / "segmentation" / "scan_profiles.csv", mission.path)
+    assert mission.kit_match() == "Scan Profiles same as kit segmentation"  # the kit also has Saved Queries
+    shutil.copy(kits.SHIPPED / "segmentation" / "saved_queries.ini", mission.path)
     assert mission.kit_match() == "same as kit segmentation"
     (mission.path / "port_groups.csv").write_text("group;ports\nops;22\n")
-    assert mission.kit_match() == "Scan Profiles same as kit segmentation"
+    assert mission.kit_match() == "Scan Profiles, Saved Queries same as kit segmentation"
+    (mission.path / "saved_queries.ini").unlink()
     mine = tmp_path / "kits" / "k"  # holds a port_groups.csv the Mission lacks: not the same
     mine.mkdir(parents=True)
     (mine / "scan_profiles.csv").write_text("name;ports;options\nquick;22;\n")
@@ -501,12 +533,14 @@ def test_renaming_a_group_rewrites_rules_and_profiles(mission):
     (mission.path / "port_groups.csv").write_text("group;ports\nops;22,8443\n")
     (mission.path / "scan_profiles.csv").write_text("name;ports;options\nq;@ops,@web;-Pn\nr;443;\n")
     (mission.path / "flow_policy.csv").write_text("src;dst;ports;action;comment\n*;app-01;@ops,80;allow;x\n")
+    (mission.path / "automations.ini").write_text("[a]\naction = tag\ncondition = port = @ops\ntag = ops\n")
     g = mission.port_groups()
     assert g["used"]["ops"] == {"rules": ["* → app-01  @ops,80  allow"], "profiles": ["q"]}
     with pytest.raises(ValueError, match="shipped"):
         mission.rename_group("web", "www", g["fp"])
     out = mission.rename_group("ops", "mgmt", g["fp"])
-    assert "1 Flow Policy rule(s) and 1 Scan Profile(s)" in out["message"]
+    assert "1 Flow Policy rule(s), 1 Scan Profile(s), 1 Automation condition(s) and 0 Saved" in out["message"]
+    assert "condition = port = @mgmt\n" in mission.text("automations.ini")
     assert mission.text("flow_policy.csv") == "src;dst;ports;action;comment\n*;app-01;@mgmt,80;allow;x\n"
     assert mission.text("scan_profiles.csv") == "name;ports;options\nq;@mgmt,@web;-Pn\nr;443;\n"
     groups = load_port_groups(str(mission.path / "port_groups.csv"))
@@ -560,6 +594,82 @@ def test_a_hand_written_three_column_label_file_is_rewritten_without_loss(missio
     assert mission.text("port_labels.csv") == (
         "port;product;tags;vendor;cleartext\n# my notes\n9392;Veeam console;backup;;\n"
     )
+
+
+def test_a_tcp_only_profile_drops_every_udp_port_and_sU(mission):
+    tcp_only = {"name": "t", "ports": "top:100,@admin,udp:53", "options": "-sS -Pn -sU", "udp": False}
+    mission.save_profiles({"fp": "", "profiles": [tcp_only]})
+    assert (
+        mission.text("scan_profiles.csv")
+        == "name;ports;options;description;udp\nt;top:100,@admin,udp:53;-sS -Pn -sU;;no\n"
+    )
+    assert mission.profiles()["profiles"][0]["udp"] is False
+    script = mission.script("172.31.250.1", "t")
+    assert "-sU" not in script and "U:" not in script and "T:22" in script
+    assert mission.preview({**tcp_only, "src": "172.31.250.1"})["counts"]["udp"] == 0
+    warns = mission.preview({**tcp_only, "udp": True, "options": "-sT"})["warnings"]
+    assert any("UDP does" in w for w in warns)
+
+
+def test_the_builder_previews_without_a_source(mission):
+    """Step 1 of the Scans page picks no Source (scans-steps): counts and warnings cover all the inventory."""
+    r = mission.preview(
+        {"name": "t", "ports": "@admin", "options": "-sS -Pn", "targeting": {"tags": ["nope"]}}
+    )
+    assert r["counts"]["targets"] == 0 and r["counts"]["udp"] == 2
+    assert "Targeting yields 0 targets: check the zone/tag selection." in r["warnings"]
+
+
+def test_each_profile_says_whether_it_scans_udp(mission):
+    """The TCP / TCP+UDP badge (admin-ports-udp 03): UDP from a named port or a Port Group."""
+    mission.save_profiles(
+        {
+            "fp": "",
+            "profiles": [
+                {"name": "mixed", "ports": "@admin,22", "options": "-sS -Pn"},
+                {"name": "off", "ports": "@admin,udp:53", "options": "-sT -Pn", "udp": False},
+                {"name": "tcp", "ports": "22,80", "options": "-sS -Pn"},
+            ],
+        }
+    )
+    udp = {p["name"]: p["counts"]["udp"] for p in mission.profiles()["profiles"]}
+    assert udp == {"mixed": 2, "off": 0, "tcp": 0}  # @admin: udp:161, udp:623
+    assert {p["name"]: p["counts"]["udp"] for p in mission.scans()["profiles"]} == udp
+    assert "admin" in mission.profiles()["udp_groups"] and "web" not in mission.profiles()["udp_groups"]
+
+
+def test_a_source_cell_shows_the_commands_of_its_script(mission):
+    """Step 2's drawer (scans-steps): its saved commands for that Source, targets as in its script."""
+    mission.save_profiles(
+        {
+            "fp": "",
+            "profiles": [
+                {
+                    "name": "data",
+                    "ports": "top:100,@admin",
+                    "options": "-sS -Pn",
+                    "targeting": {"zones": ["data"], "tags": [], "combine": "or"},
+                }
+            ],
+        }
+    )
+    got = mission.command("172.31.250.1", "data")
+    script = mission.script("172.31.250.1", "data")
+    assert [c["cmd"] for c in got["commands"]] == [x for x in script.splitlines() if x.startswith("nmap ")]
+    assert [c["label"] for c in got["commands"]] == ["nmap top 100 ports", "explicit ports"]
+    assert got["targets"] == 2  # the data Zone only: db-01, ghost-01
+    with pytest.raises(ValueError):
+        mission.command("172.31.250.1", "nope")
+
+
+def test_shipped_connect_profile_is_tcp_only_and_broad_keeps_udp():
+    kit = Path(sp.__file__).parent / "kits" / "segmentation" / "scan_profiles.csv"
+    profiles = {p.name: p for p in sp.read_profiles(kit.read_text(encoding="utf-8"))}
+    groups = load_port_groups(None)
+    connect = " ".join(" ".join(argv) for _, _, argv in sp.commands(profiles["connect"], groups, "o", "t"))
+    broad = " ".join(" ".join(argv) for _, _, argv in sp.commands(profiles["broad"], groups, "o", "t"))
+    assert "-sU" not in connect and "U:" not in connect and "-sT" in connect
+    assert "-sU" in broad and "U:161,623" in broad
 
 
 def test_profile_descriptions_are_optional_and_never_invented(mission):
@@ -705,3 +815,72 @@ def test_a_machine_named_by_its_ip_is_renamed_everywhere(mission):
     mission.rename("machine", "172.31.250.30", "ghost", mission.inventory()["fp"])
     assert "172.31.250.30;data;vm;ghost" in mission.text("inventory.csv")
     assert "dmz;ghost;*;deny" in mission.text("flow_policy.csv")
+
+
+# ---------------------------------------------------------------- saved-query 03: file, engine and page
+
+
+def test_a_saved_query_survives_a_restart_and_hand_edits_show(mission):
+    q = mission.queries()
+    assert q["mission"] == []
+    q = mission.save_query({"name": "open", "condition": "state = open", "fp": q["fp"]})
+    with pytest.raises(ValueError, match="already named open"):
+        mission.save_query({"name": "open", "condition": "port = 22", "fp": q["fp"]})
+    q = mission.save_query(
+        {"name": "open", "condition": "state = open and zone = dmz", "update": True, "fp": q["fp"]}
+    )
+    with pytest.raises(Conflict):  # stale fingerprint
+        mission.save_query({"name": "x", "condition": "port = 22", "fp": ""})
+    again = Mission(mission.path).queries()  # the app restarted
+    assert again["mission"] == [
+        {"name": "open", "condition": "state = open and zone = dmz", "portable": False}
+    ]
+    with open(mission.path / "saved_queries.ini", "a") as f:
+        f.write("\n[ssh]\ncondition = port = 22\n")
+    assert [q["name"] for q in mission.queries()["mission"]] == ["open", "ssh"]
+
+
+def test_running_a_query_changes_no_file_and_draws_its_interfaces(mission):
+    before = {p: p.read_bytes() for p in mission.path.rglob("*") if p.is_file()}
+    r = mission.run_query({"condition": "state = open and zone = dmz"})
+    assert r["rows"] and all(row[3] == "open" and r["hosts"][row[1]]["zone"] == "dmz" for row in r["rows"])
+    assert {row[0] for row in r["rows"]} <= {s["ip"] for s in r["sources"]} and r["palettes"]["zones"]["dmz"]
+    assert mission.run_query({"condition": "zone = dmz and nope = 1"}) == {"error": "unknown field 'nope'"}
+    assert {p: p.read_bytes() for p in mission.path.rglob("*") if p.is_file()} == before
+
+
+def test_saving_a_query_does_not_regenerate_the_report_and_renames_follow(mission):
+    from segowl.app import mission_state
+
+    state = mission_state(mission.path)
+    mission.save_query({"name": "data", "condition": "from = audit and zone = data", "fp": ""})
+    assert mission_state(mission.path) == state  # not a report input
+    mission.rename("zone", "data", "data2", mission.inventory()["fp"])
+    assert "condition = from = audit and zone = data2\n" in mission.text("saved_queries.ini")
+
+
+# ---------------------------------------------------------------- saved-query 04: base queries in the kit
+
+
+def test_a_new_mission_shows_the_base_queries_and_each_runs(mission):
+    q = mission.queries()
+    assert len(q["kit"]) >= 5 and all(x["portable"] for x in q["kit"])
+    for x in q["kit"]:
+        assert "error" not in mission.run_query({"condition": x["condition"]}), x["name"]
+
+
+def test_a_kit_keeps_the_portable_queries_and_applying_it_merges_them(mission, tmp_path):
+    mine = tmp_path / "kits"
+    mine.mkdir()
+    mission.save_query({"name": "rdp", "condition": "port = 3389 and state = open", "fp": ""})
+    q = mission.save_query(
+        {"name": "dmz", "condition": "zone = dmz", "fp": fingerprint(mission.file("saved_queries.ini"))}
+    )
+    kits.save_kit(mission.path, [mine], mine, "k")
+    assert (
+        mine / "k" / "saved_queries.ini"
+    ).read_text() == "[rdp]\ncondition = port = 3389 and state = open\n\n"
+    (mission.path / "saved_queries.ini").write_text("[dmz]\ncondition = zone = dmz\n")
+    kits.apply_kit(mission.path, [mine], mine, "k", ["saved_queries.ini"])
+    assert [x["name"] for x in mission.queries()["mission"]] == ["dmz", "rdp"]
+    assert q["fp"]

@@ -31,11 +31,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from segowl import cli, kits
+from segowl import machine_names as mn
 from segowl import mission_files as mf
+from segowl import saved_queries as sq
 from segowl import scan_profiles as sp
-from segowl.automations import Automation, ParseError, load_automations, parse_condition, save_automations
+from segowl.automations import (
+    MACHINE_FIELDS,
+    ZONE_FIELDS,
+    Automation,
+    ParseError,
+    load_automations,
+    parse_condition,
+    rename_in_ini,
+    save_automations,
+)
 from segowl.inventory import BASE_COLUMNS, load_inventory
-from segowl.nmap import SCAN_EXT_PRIORITY, discover_scans, parse_scan
+from segowl.nmap import SCAN_EXT_PRIORITY, check_xml, discover_scans, parse_scan
 from segowl.policy import _kind as policy_kind
 from segowl.policy import _ports as policy_ports
 from segowl.policy import load_policy
@@ -134,6 +145,7 @@ def mission_state(mission: Path) -> tuple:
     for root, dirs, files in os.walk(mission):
         if Path(root) == mission:
             dirs[:] = [d for d in dirs if d != "report"]
+            files = [f for f in files if f != sq.FILE]  # Saved Queries are not a report input
         for f in files:
             st = os.stat(os.path.join(root, f))
             entries.append((root, f, st.st_mtime_ns, st.st_size))
@@ -148,6 +160,7 @@ class Mission:
         self.lines: list[str] = []
         self.error = ""
         self.fallback: tuple[tuple | None, str] = (None, "")  # (state, observed flows) when the report fails
+        self._ctx: tuple | None = None  # (Mission state, _context())
 
     def file(self, name: str) -> Path:
         return self.path / name
@@ -205,23 +218,54 @@ class Mission:
             return self.fps()
 
     def rename(self, kind: str, old: str, new: str, fp: dict) -> dict:
-        """Rename a Zone or a Machine in every file naming it, all or nothing."""
+        """Rename a Zone or a Machine in every file naming it (inventory, zones, Flow Policy, Automation
+        conditions, Scan Profile targeting), all or nothing."""
         new = new.strip()
         if kind not in ("zone", "machine") or not old or not new or ";" in new:
             raise ValueError("Invalid rename")
-        names = ["inventory.csv", "flow_policy.csv"] + (["zones.csv"] if kind == "zone" else [])
+        zone = kind == "zone"
         with LOCK:
-            check_fingerprints({self.file(n): fp.get(n, "") for n in names})
-            field = "zone" if kind == "zone" else "name"
+            # the files the editor holds; the others are read here, under the lock
+            check_fingerprints(
+                {self.file(n): fp.get(n, "") for n in ("inventory.csv", "zones.csv", "flow_policy.csv")}
+            )
+            if (
+                zone
+                and new != old
+                and new in {r.get("zone") for r in self.rows()} | {z["name"] for z in self.zones()}
+            ):
+                raise ValueError(f"Zone {new} already exists: merging two Zones is not a rename")
+            field = "zone" if zone else "name"
             inv, n_inv = mf.rename_in_inventory(self.text("inventory.csv"), field, old, new)
             pol, n_pol = mf.rename_in_policy(self.text("flow_policy.csv"), old, new)
-            write_file(self.file("inventory.csv"), inv)
-            if self.file("flow_policy.csv").is_file():
-                write_file(self.file("flow_policy.csv"), pol)
-            if kind == "zone" and self.file("zones.csv").is_file():
-                write_file(self.file("zones.csv"), mf.rename_in_zones(self.text("zones.csv"), old, new))
-            msg = f"Renamed {old} → {new}: {n_inv} Interface(s), {n_pol} Flow Policy field(s) rewritten"
-            return {"fp": self.fps(), "message": msg}
+            fields = ZONE_FIELDS if zone else MACHINE_FIELDS
+            auto, n_auto = rename_in_ini(self.text("automations.ini"), fields, old, new)
+            queries, n_q = rename_in_ini(self.text(sq.FILE), fields, old, new)
+            tgt, n_tgt = mf.rename_token(self.text("scan_targeting.csv"), 1, old, new) if zone else ("", 0)
+            writes = {"inventory.csv": inv}
+            writes |= {"flow_policy.csv": pol} if n_pol else {}
+            if zone and self.file("zones.csv").is_file():
+                writes["zones.csv"] = mf.rename_in_zones(self.text("zones.csv"), old, new)
+            writes |= {"automations.ini": auto} if n_auto else {}
+            writes |= {sq.FILE: queries} if n_q else {}
+            writes |= {"scan_targeting.csv": tgt} if n_tgt else {}
+            before = {n: self.text(n) if self.file(n).is_file() else None for n in writes}
+            try:  # every new text computed: write them all, or put every file back
+                for n, text in writes.items():
+                    write_file(self.file(n), text)
+            except OSError:
+                for n, text in before.items():
+                    write_file(self.file(n), text)
+                raise
+            also = [f"{n_auto} Automation condition(s)"] * bool(n_auto) + [f"{n_q} Saved Query(ies)"] * bool(
+                n_q
+            )
+            also += [f"{n_tgt} Scan targeting(s)"] * bool(n_tgt)
+            msg = f"Renamed {old} → {new}: {n_inv} Interface(s), {n_pol} Flow Policy field(s)"
+            return {"fp": self.fps(), "message": ", ".join([msg, *also]) + " rewritten"}
+
+    def zones(self) -> list[dict[str, str]]:
+        return mf.read_zones(self.text("zones.csv"))
 
     # ---- Overview: the state of each step, computed from the folder (nothing stored, ADR-0003)
     def overview(self) -> dict:
@@ -353,12 +397,21 @@ class Mission:
             )
             pol, n_pol = mf.rename_group(self.text("flow_policy.csv"), 2, old, new)
             prof, n_prof = mf.rename_group(self.text("scan_profiles.csv"), 1, old, new)
+            auto, n_auto = rename_in_ini(self.text("automations.ini"), ("port",), f"@{old}", f"@{new}")
+            queries, n_q = rename_in_ini(self.text(sq.FILE), ("port",), f"@{old}", f"@{new}")
             write_file(self.file("port_groups.csv"), groups)
             if n_pol:
                 write_file(self.file("flow_policy.csv"), pol)
             if n_prof:
                 write_file(self.file("scan_profiles.csv"), prof)
-        msg = f"Renamed @{old} → @{new}: {n_pol} Flow Policy rule(s) and {n_prof} Scan Profile(s) rewritten"
+            if n_auto:
+                write_file(self.file("automations.ini"), auto)
+            if n_q:
+                write_file(self.file(sq.FILE), queries)
+        msg = (
+            f"Renamed @{old} → @{new}: {n_pol} Flow Policy rule(s), {n_prof} Scan Profile(s), "
+            f"{n_auto} Automation condition(s) and {n_q} Saved Query(ies) rewritten"
+        )
         return {"fp": {n: fingerprint(self.file(n)) for n in GROUP_FILES}, "message": msg}
 
     # ---- Port Labels
@@ -409,20 +462,34 @@ class Mission:
         dt = self._derived_tags()
         derived_tags = {t for ts in dt.values() for t in ts}
         all_tags = sorted(manual_tags | derived_tags)
+        sets, specs = self.groups()
         return {
             "fp": fingerprint(self.file("scan_profiles.csv")),
             "tfp": fingerprint(self.file("scan_targeting.csv")),
             "profiles": [
-                {**vars(p), "imported": self.imported(p), "targeting": tgt.get(p.name, {})}
+                {
+                    **vars(p),
+                    "imported": self.imported(p),
+                    "targeting": tgt.get(p.name, {}),
+                    "counts": self._counts(p, sets),
+                }
                 for p in sp.read_profiles(self.text("scan_profiles.csv"))
             ],
-            "groups": self.groups()[1],
+            "groups": specs,
+            "udp_groups": sorted(g for g, s in sets.items() if s.get("udp")),
             "denied": sp.DENIED,
-            "sources": self.source_ips() or [r["ip"] for r in self.rows()[:1]],
             "inventory_zones": zones,
             "inventory_tags": all_tags,
             "derived_tags": sorted(derived_tags),
         }
+
+    @staticmethod
+    def _counts(p: sp.Profile, sets) -> dict[str, int]:
+        """Ports per protocol (udp > 0: the TCP+UDP badge); a profile that no longer parses counts nothing."""
+        try:
+            return sp.counts(p, sets)
+        except ValueError:
+            return {"top": 0, "tcp": 0, "udp": 0}
 
     def imported(self, p: sp.Profile) -> int:
         """How many Sources already hold at least one Scan of this profile (Scans are tracked by name)."""
@@ -437,7 +504,10 @@ class Mission:
 
     def save_profiles(self, data: dict) -> str:
         profiles = [
-            sp.Profile(*(str(p.get(k) or "").strip() for k in ("name", "ports", "options", "description")))
+            sp.Profile(
+                *(str(p.get(k) or "").strip() for k in ("name", "ports", "options", "description")),
+                udp=p.get("udp") is not False,
+            )
             for p in data.get("profiles", [])
         ]
         sets = self.groups()[0]
@@ -471,7 +541,10 @@ class Mission:
 
     def preview(self, data: dict) -> dict:
         p = sp.Profile(
-            str(data.get("name") or "profile"), str(data.get("ports", "")), str(data.get("options", ""))
+            str(data.get("name") or "profile"),
+            str(data.get("ports", "")),
+            str(data.get("options", "")),
+            udp=data.get("udp") is not False,
         )
         sets = self.groups()[0]
         errors = sp.validate(p, sets)
@@ -494,7 +567,10 @@ class Mission:
                 "Without -Pn, hosts that drop discovery are reported BLOCKED and never port-scanned."
             )
         if (zones or tags) and not targets:
-            warnings.append("Targeting yields 0 targets for this Source: check the zone/tag selection.")
+            where = " for this Source" if src else ""
+            warnings.append(f"Targeting yields 0 targets{where}: check the zone/tag selection.")
+        if c["udp"] and "-sT" in p.options.split():
+            warnings.append("-sT needs no root, UDP does: turn Include UDP off to scan without root.")
         if c["udp"] > 50:
             warnings.append(
                 f"{c['udp']} UDP ports × {len(targets)} targets: expect hours. Keep UDP to a short list."
@@ -659,40 +735,54 @@ class Mission:
         raise ValueError(f"Unknown kit action {action}")
 
     # ---- Automations
-    def _derived_tags(self) -> dict[str, list[str]]:
-        """Compute derived tags from automations without regenerating the full report."""
-        path = self.file("automations.ini")
-        if not path.is_file():
-            return {}
-        try:
-            autos = load_automations(path)
-        except ValueError:
-            return {}
-        tag_autos = [a for a in autos if a.action == "tag"]
-        if not tag_autos:
-            return {}
-        try:
-            inv = load_inventory(str(self.file("inventory.csv")))
-        except SystemExit:
-            return {}
-        if not self.file("scans").is_dir():
-            return {}
+    def _context(self) -> dict | None:
+        """What conditions are evaluated on (Automations test, Saved Queries): the inventory, the Scans, the
+        Port Groups, the Flow Policy and the Automations' result; None when the inventory does not load. Kept
+        until a Mission file changes (a live query must not reparse the Scans on every keystroke)."""
         from segowl.automations import run_automations
         from segowl.nmap import discover_scans, parse_scan
 
-        scans_dict = {}
-        for src, paths in discover_scans(str(self.file("scans"))).items():
-            if src in inv:
-                scans_dict[src] = [parse_scan(p, src) for p in paths]
-        if not scans_dict:
-            return {}
-        result = run_automations(autos, inv, scans_dict)
-        return {m: sorted(tags) for m, tags in result.derived_tags.items()}
+        with LOCK:
+            state = mission_state(self.path)
+            if self._ctx and self._ctx[0] == state:
+                return self._ctx[1]
+            try:
+                inv = load_inventory(str(self.file("inventory.csv")))
+            except SystemExit:
+                self._ctx = (state, None)
+                return None
+            groups = load_port_groups(str(self.file("port_groups.csv")))
+            try:
+                policy = (
+                    load_policy(str(self.file("flow_policy.csv")), inv, groups)
+                    if self.text("flow_policy.csv")
+                    else None
+                )
+            except SystemExit:
+                policy = None
+            scans = {}
+            if self.file("scans").is_dir():
+                for src, paths in discover_scans(str(self.file("scans"))).items():
+                    if src in inv:
+                        scans[src] = [parse_scan(p, src) for p in paths]
+            try:
+                autos = load_automations(self.file("automations.ini"), groups)
+            except ValueError:
+                autos = []
+            result = run_automations(autos, inv, scans, groups, policy)
+            ctx = {"inv": inv, "scans": scans, "groups": groups, "policy": policy, "result": result}
+            self._ctx = (state, ctx)
+            return ctx
+
+    def _derived_tags(self) -> dict[str, list[str]]:
+        """Derived tags from the Automations, without regenerating the report."""
+        ctx = self._context()
+        return {m: sorted(t) for m, t in ctx["result"].derived_tags.items()} if ctx else {}
 
     def automations(self) -> dict:
         path = self.file("automations.ini")
         try:
-            autos = load_automations(path)
+            autos = load_automations(path, self.groups_now())
         except ValueError as e:
             return {"fp": fingerprint(path), "automations": [], "error": str(e)}
         return {
@@ -727,7 +817,7 @@ class Mission:
                     errors.append(f"{name}: tag action requires a valid tag name ([a-z0-9_-])")
                     continue
             try:
-                parse_condition(condition)
+                parse_condition(condition, self.groups_now())
             except ParseError as e:
                 errors.append(f"{name}: {e}")
                 continue
@@ -748,32 +838,98 @@ class Mission:
         """Evaluate a condition against current scan data: match count and affected machines."""
         condition = str(data.get("condition", "")).strip()
         try:
-            pred, _ = parse_condition(condition)
+            pred, _ = parse_condition(condition, self.groups_now())
         except ParseError as e:
             return {"error": str(e)}
-        from segowl.automations import extract_observations
-
-        try:
-            inv = load_inventory(str(self.file("inventory.csv")))
-        except SystemExit:
+        ctx = self._context()
+        if ctx is None:
             return {"error": "inventory error"}
-        scans_dict = {}
-        if self.file("scans").is_dir():
-            from segowl.nmap import discover_scans, parse_scan
-
-            for src, paths in discover_scans(str(self.file("scans"))).items():
-                if src in inv:
-                    scans_dict[src] = [parse_scan(p, src) for p in paths]
-        obs = extract_observations(inv, scans_dict)
-        dt = self._derived_tags()
-        for o in obs:
-            m_tags = dt.get(o["machine"])
-            if m_tags:
-                o["tag"] = list(set(o["tag"]) | set(m_tags))
+        obs = self.observations(ctx, ctx["scans"])
         pred.bind(obs)
         matches = [o for o in obs if pred(o)]
         machines = sorted({o["machine"] for o in matches})
         return {"matches": len(matches), "machines": machines}
+
+    def groups_now(self):
+        return load_port_groups(str(self.file("port_groups.csv")))
+
+    @staticmethod
+    def observations(ctx: dict, scans: dict) -> list[dict]:
+        """The observations of `scans` with the Automations' derived tags (what conditions see)."""
+        from segowl.automations import extract_observations
+
+        obs = extract_observations(ctx["inv"], scans, ctx["policy"])
+        dt = ctx["result"].derived_tags
+        for o in obs:
+            if m_tags := dt.get(o["machine"]):
+                o["tag"] = list(set(o["tag"]) | m_tags)
+        return obs
+
+    # ---- Saved Queries (saved_queries.py): read-only on the Mission
+    def queries(self) -> dict:
+        groups, out = self.groups_now(), {"fp": fingerprint(self.file(sq.FILE))}
+        for key, path in (("kit", sq.SHIPPED), ("mission", self.file(sq.FILE))):
+            try:
+                qs = sq.load(path, groups)
+            except ValueError as e:
+                out["error"], qs = str(e), []
+            out[key] = [
+                {"name": q.name, "condition": q.condition, "portable": sq.portable(q.condition)} for q in qs
+            ]
+        mine = {q["name"] for q in out["mission"]}
+        out["kit"] = [q for q in out["kit"] if q["name"] not in mine]  # a Mission query replaces the kit's
+        return out
+
+    def save_query(self, d: dict) -> dict:
+        """Save as (a new name) or update (an existing Mission query) the query {name, condition}."""
+        name, cond = str(d.get("name", "")).strip(), str(d.get("condition", "")).strip()
+        if not name or any(c in name for c in "[]\n"):
+            raise ValueError("A name, without [ ] or line break")
+        try:
+            parse_condition(cond, self.groups_now())
+        except ParseError as e:
+            raise ValueError(str(e)) from None
+        path = self.file(sq.FILE)
+        with LOCK:
+            check_fingerprints({path: d.get("fp", "")})
+            qs = sq.load(path)
+            hit = next((q for q in qs if q.name == name), None)
+            if d.get("update"):
+                if not hit:
+                    raise ValueError(f"No Saved Query {name} in this Mission")
+                hit.condition = cond
+            elif hit:
+                raise ValueError(f"A Saved Query is already named {name}: pick another name")
+            else:
+                qs.append(sq.SavedQuery(name, cond))
+            sq.save(path, qs)
+        return self.queries()
+
+    def run_query(self, d: dict) -> dict:
+        """The matches of a condition on the observations left after the exclusion Automations (as the report
+        sees them), with the Interfaces and colours the page draws them with."""
+        from segowl.automations import filter_scans
+        from segowl.render.common import machine_palette, zone_palette
+
+        ctx = self._context()
+        if ctx is None:
+            return {"error": "The inventory does not load: fix it first"}
+        if "sq_obs" not in ctx:
+            ctx["sq_obs"] = self.observations(ctx, filter_scans(ctx["scans"], ctx["result"]))
+        try:
+            cond, derived = str(d.get("condition", "")), ctx["result"].derived_tags
+            out = sq.run(ctx["inv"], ctx["sq_obs"], cond, ctx["groups"], derived)
+        except ParseError as e:
+            return {"error": str(e)}
+        inv = ctx["inv"]
+        out["palettes"] = {
+            "zones": zone_palette(inv),
+            "machines": {m: c[1] for m, c in machine_palette(inv).items()},
+        }
+        out["sources"] = [
+            {"ip": ip, "name": inv[ip].name or ip, "zone": inv[ip].zone} for ip in sorted(ctx["scans"])
+        ]
+        return out
 
     def automation_context(self) -> dict:
         """Autocomplete data for the Automations editor."""
@@ -782,12 +938,54 @@ class Mission:
         machines = sorted({r.get("name") or r["ip"] for r in rows})
         manual = {t for r in rows for t in (r.get("tags") or "").split(",") if t.strip()}
         try:
-            autos = load_automations(self.file("automations.ini"))
+            autos = load_automations(self.file("automations.ini"), self.groups_now())
             auto_tags = {a.tag for a in autos if a.action == "tag" and a.tag}
         except (ValueError, OSError):
             auto_tags = set()
         tags = sorted(manual | auto_tags)
-        return {"zones": zones, "machines": machines, "tags": tags}
+        name = {r["ip"]: r.get("name") or r["ip"] for r in rows}
+        sources = sorted({name[ip] for ip in self.source_ips() if ip in name})
+        groups = list(self.groups_now())
+        return {"zones": zones, "machines": machines, "tags": tags, "sources": sources, "groups": groups}
+
+    # ---- Machine names (machine_names.csv, ADR 0006): the tab edits a draft, the Inventory's gestures save
+    def machine_names(self, text: str | None = None, op: dict | None = None) -> dict:
+        """The file on disk (or the draft `text`) with its preview, after the gesture `op` if any:
+        {add: line} | {remove: line number} | {join: [name, target]} | {separate: name}."""
+        text = self.text(mn.FILE) if text is None else text
+        rows = self.rows()
+        names = [r["name"] for r in rows if r.get("name")]
+        log: list[str] = []
+        also: list[str] = []
+        if op and "add" in op:
+            line = str(op["add"]).strip()
+            text, log = mn.add_line(text, line), [f"+ {line}"]
+        elif op and "remove" in op:
+            n = int(op["remove"])
+            if not 0 < n <= len(text.splitlines()):
+                raise ValueError(f"No line {n} in machine_names.csv")
+            log, text = [f"− {text.splitlines()[n - 1].strip()}"], mn.remove_lines(text, [n])
+        elif op and "join" in op:
+            text, log = mn.join(text, names, *op["join"])
+        elif op and "separate" in op:
+            text, log, also = mn.separate(text, names, op["separate"])
+        return {
+            "text": text,
+            "fp": fingerprint(self.file(mn.FILE)),
+            "log": log,
+            "also": also,
+            "preview": mn.preview(text, rows),
+        }
+
+    def save_machine_names(self, text: str, fp: str, op: dict | None = None) -> dict:
+        """Save the draft `text`, or `op` applied to the file on disk; refused if it would not load."""
+        with LOCK:
+            check_fingerprints({self.file(mn.FILE): fp})
+            d = self.machine_names(None if op else text, op)
+            if d["preview"]["errors"]:
+                raise ValueError("Not saved: " + "; ".join(d["preview"]["errors"]))
+            write_file(self.file(mn.FILE), d["text"])
+            return {**d, "fp": fingerprint(self.file(mn.FILE))}
 
     # ---- Sources, targets, Scans
     def rows(self) -> list[dict]:
@@ -834,11 +1032,19 @@ class Mission:
         w.writerows(rows)
         return buf.getvalue()
 
+    def _machine_of(self) -> dict[str, str]:
+        """Interface IP -> Machine, names joined by machine_names.csv; {} if the inventory fails."""
+        try:
+            return {ip: h.machine for ip, h in load_inventory(str(self.file("inventory.csv"))).items()}
+        except SystemExit:
+            return {}
+
     def _effective_tags(self, rows: list[dict]) -> dict[str, set[str]]:
         """Machine name -> all tags (manual + derived)."""
         manual: dict[str, set[str]] = {}
+        machine_of = self._machine_of()
         for r in rows:
-            m = r.get("name") or r["ip"]
+            m = machine_of.get(r["ip"]) or r.get("name") or r["ip"]
             tags = [t.strip() for t in (r.get("tags") or "").split(",") if t.strip()]
             manual.setdefault(m, set()).update(tags)
         dt = self._derived_tags()
@@ -855,8 +1061,10 @@ class Mission:
     ) -> list[str]:
         """Inventory Interfaces minus Self, optionally filtered by Zones and/or Machine Tags."""
         rows = self.rows()
-        machine = next((r.get("name") or r["ip"] for r in rows if r["ip"] == src), src)
-        candidates = [r for r in rows if (r.get("name") or r["ip"]) != machine]
+        machine_of = self._machine_of()
+        m_of = lambda r: machine_of.get(r["ip"]) or r.get("name") or r["ip"]  # noqa: E731
+        machine = next((m_of(r) for r in rows if r["ip"] == src), src)
+        candidates = [r for r in rows if m_of(r) != machine]
         if not zones and not tags:
             return [r["ip"] for r in candidates]
         zone_set = set(zones) if zones else None
@@ -864,7 +1072,7 @@ class Mission:
         effective = self._effective_tags(rows) if tag_set else {}
         result = []
         for r in candidates:
-            m = r.get("name") or r["ip"]
+            m = m_of(r)
             in_zone = zone_set is None or r.get("zone", "") in zone_set
             has_tag = tag_set is None or bool(effective.get(m, set()) & tag_set)
             if zone_set is None:
@@ -883,11 +1091,16 @@ class Mission:
         out = []
         for ip in self.source_ips():
             d = self.file("scans") / ip
-            files = [
-                {"name": str(f.relative_to(d)), "excluded": f.parent != d}
-                for f in sorted(d.rglob("*"))
-                if f.is_file() and f.suffix.lower() in SCAN_EXT_PRIORITY
-            ]
+            files = []
+            for f in sorted(d.rglob("*")):
+                if not f.is_file() or f.suffix.lower() not in SCAN_EXT_PRIORITY:
+                    continue
+                entry = {"name": str(f.relative_to(d)), "excluded": f.parent != d}
+                if f.suffix.lower() == ".xml" and not entry["excluded"]:
+                    err = check_xml(str(f))
+                    if err:
+                        entry["error"] = err
+                files.append(entry)
             r = rows.get(ip, {})
             out.append(
                 {
@@ -899,7 +1112,7 @@ class Mission:
                 }
             )
         profiles = [
-            {"name": p.name, "expected": sp.expected_files(p, sets)}
+            {"name": p.name, "expected": sp.expected_files(p, sets), "counts": self._counts(p, sets)}
             for p in sp.read_profiles(self.text("scan_profiles.csv"))
         ]
         candidates = [
@@ -972,6 +1185,11 @@ class Mission:
                 fh.write(chunk)
                 left -= len(chunk)
         os.replace(tmp, target)
+        if target.suffix.lower() == ".xml":
+            err = check_xml(str(target))
+            if err:
+                os.unlink(target)
+                raise ValueError(f"{name}: unreadable XML ({err})")
         return name
 
     def move_scan(self, src: str, name: str, exclude: bool) -> None:
@@ -992,16 +1210,28 @@ class Mission:
         tags = t.get("tags") or None
         return zones, tags, t.get("combine", "or")
 
-    def script(self, src: str, profile: str) -> str:
+    def _saved_scan(self, src: str, profile: str) -> tuple[sp.Profile, list[str]]:
+        """A saved profile and its targets from this Source (its Targeting applied)."""
         p = next((p for p in sp.read_profiles(self.text("scan_profiles.csv")) if p.name == profile), None)
         if p is None:
             raise ValueError(f"no Scan Profile {profile}")
         self.source_dir(src)
+        return p, self.targets(src, *self._profile_targeting(profile))
+
+    def script(self, src: str, profile: str) -> str:
+        p, tgts = self._saved_scan(src, profile)
         r = next((r for r in self.rows() if r["ip"] == src), {})
         label = f"{src} ({r['name']})" if r.get("name") else src
-        zones, tags, combine = self._profile_targeting(profile)
-        tgts = self.targets(src, zones, tags, combine)
         return sp.script(p, self.groups()[0], self.path.name, src, label, tgts)
+
+    def command(self, src: str, profile: str) -> dict:
+        """What a Source's cell shows on the Scans page: the commands of its script and how many targets."""
+        p, tgts = self._saved_scan(src, profile)
+        cmds = sp.commands(p, self.groups()[0], f"scans/{src}", f"targets/{src}-{p.name}.txt")
+        return {
+            "commands": [{"label": label, "cmd": shlex.join(argv)} for label, _, argv in cmds],
+            "targets": len(tgts),
+        }
 
     def scripts_zip(self, profile: str) -> bytes:
         zones, tags, combine = self._profile_targeting(profile)
@@ -1110,10 +1340,12 @@ def _label(row: list) -> list[str]:
 NAV = [  # audit order; "" is the Overview, at /
     ("", "Overview"),
     ("inventory", "Inventory & Zones"),
+    ("machine-names", "Machine names"),
     ("kit", "Auditor Kit"),
     ("scans", "Scans"),
     ("automations", "Automations"),
     ("policy", "Flow Policy"),
+    ("queries", "Saved Queries"),
     ("report", "Report"),
 ]
 KIT_TABS = [  # the Auditor Kit tab's screens, under /kit/
@@ -1127,6 +1359,8 @@ TITLES = {
     "scan_profiles.csv": "Scan Profiles",
     "port_groups.csv": "Port Groups",
     "port_labels.csv": "Port Labels",
+    "automations.ini": "Automations",
+    "saved_queries.ini": "Saved Queries",
 }
 REDIRECTS = {"/mission": "/", "/profiles": "/kit/profiles", "/kits": "/kit/kits", "/kit": "/kit/profiles"}
 
@@ -1323,6 +1557,9 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                 "/api/ports": lambda: self._json(search(q.get("q", [""])[0])),
                 "/api/scans": lambda: self._json(mission.scans()),
                 "/api/scan-names": lambda: self._json(mission.scan_names()),
+                "/api/scans/command": lambda: self._json(
+                    mission.command(q.get("src", [""])[0], q.get("profile", [""])[0])
+                ),
                 "/api/script": lambda: self._download(
                     f"segowl-{q.get('src', [''])[0]}-{q.get('profile', [''])[0]}.sh",
                     mission.script(q.get("src", [""])[0], q.get("profile", [""])[0]).encode(),
@@ -1336,6 +1573,8 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                 "/kit/labels": lambda: self._kit("labels", asset("labels.html"), tabulator),
                 "/kit/kits": lambda: self._kit("kits", asset("kits.html")),
                 "/automations": lambda: self._page("Automations", asset("automations.html"), "automations"),
+                "/queries": lambda: self._page("Saved Queries", asset("queries.html"), "queries"),
+                "/api/queries": lambda: self._json(mission.queries()),
                 "/scans": lambda: self._page("Scans", asset("scans.html"), "scans"),
                 "/api/automations": lambda: self._json(mission.automations()),
                 "/api/automations/context": lambda: self._json(mission.automation_context()),
@@ -1343,6 +1582,10 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                 "/api/kits/export": lambda: self._download(
                     f"{q.get('name', ['kit'])[0]}.zip",
                     mission.kit_zip(q.get("dir", [""])[0], q.get("name", [""])[0]),
+                ),
+                "/api/machine-names": lambda: self._json(mission.machine_names()),
+                "/machine-names": lambda: self._page(
+                    "Machine names", asset("machine_names.html"), "machine-names"
                 ),
                 "/inventory": lambda: self._page(
                     "Inventory", asset("inventory.html"), "inventory", tabulator
@@ -1409,6 +1652,14 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
             try:
                 if url.path == "/api/inventory":
                     return self._json({"fp": mission.save_inventory(json.loads(body))})
+                if url.path == "/api/machine-names/preview":
+                    d = json.loads(body)
+                    return self._json(mission.machine_names(str(d.get("text", "")), d.get("op")))
+                if url.path == "/api/machine-names":
+                    d = json.loads(body)
+                    return self._json(
+                        mission.save_machine_names(str(d.get("text", "")), str(d.get("fp", "")), d.get("op"))
+                    )
                 if url.path == "/api/rename":
                     d = json.loads(body)
                     return self._json(
@@ -1436,6 +1687,10 @@ def make_handler(mission: Mission, users_file: Path, secure: bool, allowed_hosts
                     return self._json(mission.preview(json.loads(body)))
                 if url.path == "/api/automations":
                     return self._json(mission.save_automations(json.loads(body)))
+                if url.path == "/api/queries":
+                    return self._json(mission.save_query(json.loads(body)))
+                if url.path == "/api/queries/run":
+                    return self._json(mission.run_query(json.loads(body)))
                 if url.path == "/api/automations/test":
                     return self._json(mission.test_automation(json.loads(body)))
                 if url.path == "/api/automations/reapply":
